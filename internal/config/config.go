@@ -24,19 +24,27 @@ type Config struct {
 	AllowedOrigins []string
 	// WorkerCount is the maximum number of concurrent HTTP probes.
 	WorkerCount int
+	// FailureThreshold is the number of consecutive failed checks required to
+	// open an incident.
+	FailureThreshold int
+	// SuccessThreshold is the number of consecutive successful checks required
+	// to resolve an open incident.
+	SuccessThreshold int
 }
 
 // Load reads configuration from environment variables, applying development
 // defaults where appropriate.
 func Load() Config {
 	return Config{
-		DatabaseURL:    getenv("DATABASE_URL", "postgres://pulsewatch:pulsewatch@localhost:5433/pulsewatch?sslmode=disable"),
-		Port:           getenv("PORT", "8080"),
-		Env:            getenv("APP_ENV", "development"),
-		SessionSecret:  getenv("SESSION_SECRET", "dev-secret-change-me"),
-		SessionTTL:     parseDuration("SESSION_TTL", 7*24*time.Hour),
-		AllowedOrigins: splitList(getenv("ALLOWED_ORIGINS", "http://localhost:3000")),
-		WorkerCount:    parseIntInRange("WORKER_CONCURRENCY", 10, 1, 100),
+		DatabaseURL:      getenv("DATABASE_URL", "postgres://pulsewatch:pulsewatch@localhost:5433/pulsewatch?sslmode=disable"),
+		Port:             getenv("PORT", "8080"),
+		Env:              getenv("APP_ENV", "development"),
+		SessionSecret:    getenv("SESSION_SECRET", "dev-secret-change-me"),
+		SessionTTL:       parseDuration("SESSION_TTL", 7*24*time.Hour),
+		AllowedOrigins:   splitList(getenv("ALLOWED_ORIGINS", "http://localhost:3000")),
+		WorkerCount:      parseIntInRange("WORKER_CONCURRENCY", 10, 1, 100),
+		FailureThreshold: parseIntInRange("FAILURE_THRESHOLD", 3, 1, 20),
+		SuccessThreshold: parseIntInRange("SUCCESS_THRESHOLD", 2, 1, 20),
 	}
 }
 

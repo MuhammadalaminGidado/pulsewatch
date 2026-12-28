@@ -6,7 +6,7 @@ import (
 )
 
 func TestLoadDefaults(t *testing.T) {
-	for _, key := range []string{"DATABASE_URL", "PORT", "APP_ENV", "SESSION_SECRET", "SESSION_TTL", "ALLOWED_ORIGINS", "WORKER_CONCURRENCY"} {
+	for _, key := range []string{"DATABASE_URL", "PORT", "APP_ENV", "SESSION_SECRET", "SESSION_TTL", "ALLOWED_ORIGINS", "WORKER_CONCURRENCY", "FAILURE_THRESHOLD", "SUCCESS_THRESHOLD"} {
 		t.Setenv(key, "")
 	}
 
@@ -33,6 +33,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.WorkerCount != 10 {
 		t.Fatalf("expected default worker count 10, got %d", cfg.WorkerCount)
 	}
+	if cfg.FailureThreshold != 3 {
+		t.Fatalf("expected default failure threshold 3, got %d", cfg.FailureThreshold)
+	}
+	if cfg.SuccessThreshold != 2 {
+		t.Fatalf("expected default success threshold 2, got %d", cfg.SuccessThreshold)
+	}
 }
 
 func TestLoadFromEnv(t *testing.T) {
@@ -43,6 +49,8 @@ func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("SESSION_TTL", "24h")
 	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com, https://admin.example.com")
 	t.Setenv("WORKER_CONCURRENCY", "4")
+	t.Setenv("FAILURE_THRESHOLD", "5")
+	t.Setenv("SUCCESS_THRESHOLD", "3")
 
 	cfg := Load()
 
@@ -66,6 +74,9 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if cfg.WorkerCount != 4 {
 		t.Fatalf("expected worker count 4, got %d", cfg.WorkerCount)
+	}
+	if cfg.FailureThreshold != 5 || cfg.SuccessThreshold != 3 {
+		t.Fatalf("unexpected thresholds %d/%d", cfg.FailureThreshold, cfg.SuccessThreshold)
 	}
 }
 

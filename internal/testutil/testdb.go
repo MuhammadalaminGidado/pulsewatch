@@ -84,3 +84,29 @@ func OpenDB(t *testing.T) *pgxpool.Pool {
 	})
 	return pool
 }
+
+// SeedUser inserts a user with a unique email and returns its ID.
+func SeedUser(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := pool.QueryRow(context.Background(), `
+		INSERT INTO users (email, password_hash) VALUES ($1, 'x') RETURNING id
+	`, "user-"+uuid.NewString()+"@example.com").Scan(&id); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	return id
+}
+
+// SeedMonitor inserts an active monitor that is not due for a probe yet.
+func SeedMonitor(t *testing.T, pool *pgxpool.Pool, userID uuid.UUID, name, targetURL string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := pool.QueryRow(context.Background(), `
+		INSERT INTO monitors (user_id, name, slug, url, interval_seconds, timeout_ms, is_active, next_check_at)
+		VALUES ($1, $2, $3, $4, 60, 10000, true, now() + interval '1 hour')
+		RETURNING id
+	`, userID, name, "mon-"+uuid.NewString(), targetURL).Scan(&id); err != nil {
+		t.Fatalf("seed monitor: %v", err)
+	}
+	return id
+}
