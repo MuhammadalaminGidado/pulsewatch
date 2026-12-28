@@ -60,7 +60,7 @@ and skip automatically when the database is unreachable.
 
 - [x] Scaffold: config, database pool, migrations, health check
 - [x] Auth + monitors CRUD
-- [ ] Prober: scheduler, bounded worker pool, HTTP checker
+- [x] Prober: scheduler, bounded worker pool, HTTP checker
 - [ ] Incidents + latency/uptime rollups + snapshots
 - [ ] Status pages API
 - [ ] Next.js dashboard

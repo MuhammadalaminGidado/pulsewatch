@@ -23,6 +23,12 @@ const (
 	MaxIntervalSeconds = 86400
 	// DefaultIntervalSeconds is applied when no interval is supplied.
 	DefaultIntervalSeconds = 60
+	// MinTimeoutMs is the shortest allowed per-check timeout.
+	MinTimeoutMs = 1000
+	// MaxTimeoutMs is the longest allowed per-check timeout.
+	MaxTimeoutMs = 30000
+	// DefaultTimeoutMs is applied when no timeout is supplied.
+	DefaultTimeoutMs = 10000
 )
 
 var (
@@ -34,15 +40,18 @@ var (
 
 // Monitor is an endpoint being watched by PulseWatch.
 type Monitor struct {
-	ID              uuid.UUID `json:"id"`
-	UserID          uuid.UUID `json:"user_id"`
-	Name            string    `json:"name"`
-	Slug            string    `json:"slug"`
-	URL             string    `json:"url"`
-	IntervalSeconds int       `json:"interval_seconds"`
-	IsActive        bool      `json:"is_active"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID              uuid.UUID  `json:"id"`
+	UserID          uuid.UUID  `json:"user_id"`
+	Name            string     `json:"name"`
+	Slug            string     `json:"slug"`
+	URL             string     `json:"url"`
+	IntervalSeconds int        `json:"interval_seconds"`
+	TimeoutMs       int        `json:"timeout_ms"`
+	IsActive        bool       `json:"is_active"`
+	LastCheckedAt   *time.Time `json:"last_checked_at"`
+	NextCheckAt     time.Time  `json:"next_check_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // CreateParams are the fields required to create a monitor.
@@ -50,6 +59,7 @@ type CreateParams struct {
 	Name            string
 	URL             string
 	IntervalSeconds int
+	TimeoutMs       int
 	IsActive        bool
 }
 
@@ -58,6 +68,7 @@ type UpdateParams struct {
 	Name            *string
 	URL             *string
 	IntervalSeconds *int
+	TimeoutMs       *int
 	IsActive        *bool
 }
 
@@ -69,7 +80,7 @@ type Store struct {
 // NewStore returns a monitor store backed by pool.
 func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
-const selectColumns = `id, user_id, name, slug, url, interval_seconds, is_active, created_at, updated_at`
+const selectColumns = `id, user_id, name, slug, url, interval_seconds, timeout_ms, is_active, last_checked_at, next_check_at, created_at, updated_at`
 
 // Create inserts a monitor with a generated shareable slug.
 func (s *Store) Create(ctx context.Context, userID uuid.UUID, p CreateParams) (Monitor, error) {
@@ -79,10 +90,10 @@ func (s *Store) Create(ctx context.Context, userID uuid.UUID, p CreateParams) (M
 			return Monitor{}, err
 		}
 		m, err := scanMonitor(s.pool.QueryRow(ctx, `
-			INSERT INTO monitors (user_id, name, slug, url, interval_seconds, is_active)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO monitors (user_id, name, slug, url, interval_seconds, timeout_ms, is_active)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			RETURNING `+selectColumns,
-			userID, p.Name, slug, p.URL, p.IntervalSeconds, p.IsActive,
+			userID, p.Name, slug, p.URL, p.IntervalSeconds, p.TimeoutMs, p.IsActive,
 		))
 		if err == nil {
 			return m, nil
@@ -146,11 +157,12 @@ func (s *Store) Update(ctx context.Context, userID, id uuid.UUID, p UpdateParams
 			name             = COALESCE($3, name),
 			url              = COALESCE($4, url),
 			interval_seconds = COALESCE($5, interval_seconds),
-			is_active        = COALESCE($6, is_active),
+			timeout_ms       = COALESCE($6, timeout_ms),
+			is_active        = COALESCE($7, is_active),
 			updated_at       = now()
 		WHERE id = $1 AND user_id = $2
 		RETURNING `+selectColumns,
-		id, userID, p.Name, p.URL, p.IntervalSeconds, p.IsActive,
+		id, userID, p.Name, p.URL, p.IntervalSeconds, p.TimeoutMs, p.IsActive,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Monitor{}, ErrNotFound
@@ -179,7 +191,7 @@ type rowScanner interface {
 
 func scanMonitor(row rowScanner) (Monitor, error) {
 	var m Monitor
-	err := row.Scan(&m.ID, &m.UserID, &m.Name, &m.Slug, &m.URL, &m.IntervalSeconds, &m.IsActive, &m.CreatedAt, &m.UpdatedAt)
+	err := row.Scan(&m.ID, &m.UserID, &m.Name, &m.Slug, &m.URL, &m.IntervalSeconds, &m.TimeoutMs, &m.IsActive, &m.LastCheckedAt, &m.NextCheckAt, &m.CreatedAt, &m.UpdatedAt)
 	return m, err
 }
 

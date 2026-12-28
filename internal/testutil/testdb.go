@@ -6,9 +6,12 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/db"
@@ -16,8 +19,9 @@ import (
 
 const defaultTestDatabaseURL = "postgres://pulsewatch:pulsewatch@localhost:5433/pulsewatch_test?sslmode=disable"
 
-// OpenDB connects to the test database, applies migrations, and truncates the
-// application tables. The test is skipped when no test database is reachable.
+// OpenDB creates an isolated schema in the test database, applies migrations
+// inside it, and returns a pool scoped to that schema. The schema is dropped
+// when the test ends. The test is skipped when no test database is reachable.
 func OpenDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
@@ -36,20 +40,47 @@ func OpenDB(t *testing.T) *pgxpool.Pool {
 	}
 	_ = conn.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	pool, err := db.Connect(ctx, dsn)
+	admin, err := db.Connect(ctx, dsn)
 	if err != nil {
 		t.Skipf("test database unavailable: %v", err)
 	}
-	t.Cleanup(pool.Close)
+
+	schema := "test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	ident := pgx.Identifier{schema}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+ident); err != nil {
+		admin.Close()
+		t.Fatalf("create test schema: %v", err)
+	}
+
+	scoped := *u
+	q := scoped.Query()
+	q.Set("search_path", schema)
+	scoped.RawQuery = q.Encode()
+
+	pool, err := db.Connect(ctx, scoped.String())
+	if err != nil {
+		_, _ = admin.Exec(ctx, "DROP SCHEMA "+ident+" CASCADE")
+		admin.Close()
+		t.Fatalf("connect to test schema: %v", err)
+	}
+	admin.Close()
 
 	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatalf("migrate test database: %v", err)
+		pool.Close()
+		t.Fatalf("migrate test schema: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE users CASCADE`); err != nil {
-		t.Fatalf("truncate test database: %v", err)
-	}
+
+	t.Cleanup(func() {
+		pool.Close()
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if admin, err := db.Connect(cleanupCtx, dsn); err == nil {
+			_, _ = admin.Exec(cleanupCtx, "DROP SCHEMA "+ident+" CASCADE")
+			admin.Close()
+		}
+	})
 	return pool
 }
