@@ -11,6 +11,8 @@ import (
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/auth"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/config"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/monitors"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/snapshots"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/statuspages"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/users"
 )
 
@@ -21,21 +23,27 @@ type Pinger interface {
 
 // Server wires HTTP handlers to their stores and configuration.
 type Server struct {
-	cfg      config.Config
-	pool     *pgxpool.Pool
-	users    *users.Store
-	monitors *monitors.Store
-	tokens   *auth.TokenManager
+	cfg         config.Config
+	pool        *pgxpool.Pool
+	users       *users.Store
+	monitors    *monitors.Store
+	statusPages *statuspages.Store
+	snapshots   *snapshots.Store
+	tokens      *auth.TokenManager
+	publicCache *responseCache
 }
 
 // New builds a Server.
 func New(pool *pgxpool.Pool, cfg config.Config) *Server {
 	return &Server{
-		cfg:      cfg,
-		pool:     pool,
-		users:    users.NewStore(pool),
-		monitors: monitors.NewStore(pool),
-		tokens:   auth.NewTokenManager(cfg.SessionSecret, cfg.SessionTTL),
+		cfg:         cfg,
+		pool:        pool,
+		users:       users.NewStore(pool),
+		monitors:    monitors.NewStore(pool),
+		statusPages: statuspages.NewStore(pool),
+		snapshots:   snapshots.NewStore(pool),
+		tokens:      auth.NewTokenManager(cfg.SessionSecret, cfg.SessionTTL),
+		publicCache: newResponseCache(cfg.PublicCacheTTL),
 	}
 }
 
@@ -59,6 +67,17 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/monitors/{id}/series", s.withAuth(s.handleMonitorSeries))
 	mux.Handle("GET /api/monitors/{id}/checks", s.withAuth(s.handleMonitorChecks))
 	mux.Handle("GET /api/monitors/{id}/incidents", s.withAuth(s.handleMonitorIncidents))
+
+	mux.Handle("GET /api/status-pages", s.withAuth(s.handleListStatusPages))
+	mux.Handle("POST /api/status-pages", s.withAuth(s.handleCreateStatusPage))
+	mux.Handle("GET /api/status-pages/{id}", s.withAuth(s.handleGetStatusPage))
+	mux.Handle("PATCH /api/status-pages/{id}", s.withAuth(s.handleUpdateStatusPage))
+	mux.Handle("DELETE /api/status-pages/{id}", s.withAuth(s.handleDeleteStatusPage))
+	mux.Handle("POST /api/status-pages/{id}/monitors", s.withAuth(s.handleAddPageMonitor))
+	mux.Handle("DELETE /api/status-pages/{id}/monitors/{monitorId}", s.withAuth(s.handleRemovePageMonitor))
+
+	mux.HandleFunc("GET /api/public/monitors/{slug}", s.handlePublicMonitor)
+	mux.HandleFunc("GET /api/public/status/{slug}", s.handlePublicStatusPage)
 
 	return originGuard(s.cfg.AllowedOrigins, mux)
 }

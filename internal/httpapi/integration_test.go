@@ -16,16 +16,25 @@ import (
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/testutil"
 )
 
-func newTestServer(t *testing.T) (http.Handler, *pgxpool.Pool) {
-	t.Helper()
-	pool := testutil.OpenDB(t)
-	cfg := config.Config{
+func defaultTestConfig() config.Config {
+	return config.Config{
 		Env:            "development",
 		SessionSecret:  "integration-test-secret",
 		SessionTTL:     time.Hour,
 		AllowedOrigins: []string{"http://localhost:3000"},
+		PublicCacheTTL: time.Minute,
 	}
+}
+
+func newTestServerWithConfig(t *testing.T, cfg config.Config) (http.Handler, *pgxpool.Pool) {
+	t.Helper()
+	pool := testutil.OpenDB(t)
 	return New(pool, cfg).Handler(), pool
+}
+
+func newTestServer(t *testing.T) (http.Handler, *pgxpool.Pool) {
+	t.Helper()
+	return newTestServerWithConfig(t, defaultTestConfig())
 }
 
 func doJSON(t *testing.T, h http.Handler, method, path string, body any, cookie *http.Cookie, headers map[string]string) *httptest.ResponseRecorder {
