@@ -1,11 +1,14 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestLoadDefaults(t *testing.T) {
-	t.Setenv("DATABASE_URL", "")
-	t.Setenv("PORT", "")
-	t.Setenv("APP_ENV", "")
+	for _, key := range []string{"DATABASE_URL", "PORT", "APP_ENV", "SESSION_SECRET", "SESSION_TTL", "ALLOWED_ORIGINS"} {
+		t.Setenv(key, "")
+	}
 
 	cfg := Load()
 
@@ -18,12 +21,24 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DatabaseURL == "" {
 		t.Fatal("expected a default database URL")
 	}
+	if cfg.SessionSecret == "" {
+		t.Fatal("expected a default session secret")
+	}
+	if cfg.SessionTTL != 7*24*time.Hour {
+		t.Fatalf("expected 7 day session TTL, got %v", cfg.SessionTTL)
+	}
+	if len(cfg.AllowedOrigins) != 1 || cfg.AllowedOrigins[0] != "http://localhost:3000" {
+		t.Fatalf("unexpected allowed origins: %v", cfg.AllowedOrigins)
+	}
 }
 
 func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://example/db")
 	t.Setenv("PORT", "9090")
 	t.Setenv("APP_ENV", "production")
+	t.Setenv("SESSION_SECRET", "super-secret")
+	t.Setenv("SESSION_TTL", "24h")
+	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com, https://admin.example.com")
 
 	cfg := Load()
 
@@ -35,5 +50,22 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if cfg.Env != "production" {
 		t.Fatalf("expected env production, got %q", cfg.Env)
+	}
+	if cfg.SessionSecret != "super-secret" {
+		t.Fatalf("unexpected session secret %q", cfg.SessionSecret)
+	}
+	if cfg.SessionTTL != 24*time.Hour {
+		t.Fatalf("expected 24h TTL, got %v", cfg.SessionTTL)
+	}
+	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "https://app.example.com" {
+		t.Fatalf("unexpected allowed origins: %v", cfg.AllowedOrigins)
+	}
+}
+
+func TestInvalidSessionTTLFallsBack(t *testing.T) {
+	t.Setenv("SESSION_TTL", "not-a-duration")
+	cfg := Load()
+	if cfg.SessionTTL != 7*24*time.Hour {
+		t.Fatalf("expected fallback TTL, got %v", cfg.SessionTTL)
 	}
 }

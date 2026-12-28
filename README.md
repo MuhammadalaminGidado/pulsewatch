@@ -28,10 +28,38 @@ internal/db/          connection pool + embedded migrations
 internal/httpapi/     HTTP router and handlers
 ```
 
+## API
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| GET | `/healthz` | no | Liveness + database ping |
+| POST | `/api/auth/register` | no | Create account and start a session cookie |
+| POST | `/api/auth/login` | no | Sign in and set the session cookie |
+| POST | `/api/auth/logout` | no | Clear the session cookie |
+| GET | `/api/auth/me` | yes | Current user |
+| GET | `/api/monitors` | yes | List monitors owned by the current user |
+| POST | `/api/monitors` | yes | Create a monitor |
+| GET | `/api/monitors/{id}` | yes | Fetch one monitor |
+| PATCH | `/api/monitors/{id}` | yes | Update name, URL, interval, or active flag |
+| DELETE | `/api/monitors/{id}` | yes | Delete a monitor |
+
+Session tokens are signed JWTs stored in an `httpOnly`, `SameSite=Lax` cookie.
+State-changing requests with a foreign `Origin` header are rejected.
+
+## Tests
+
+```bash
+go test ./...
+```
+
+Integration tests use `TEST_DATABASE_URL` (default
+`postgres://pulsewatch:pulsewatch@localhost:5433/pulsewatch_test?sslmode=disable`)
+and skip automatically when the database is unreachable.
+
 ## Status
 
 - [x] Scaffold: config, database pool, migrations, health check
-- [ ] Auth + monitors CRUD
+- [x] Auth + monitors CRUD
 - [ ] Prober: scheduler, bounded worker pool, HTTP checker
 - [ ] Incidents + latency/uptime rollups + snapshots
 - [ ] Status pages API

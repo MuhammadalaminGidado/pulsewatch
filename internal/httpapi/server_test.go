@@ -14,11 +14,11 @@ type fakePinger struct{ err error }
 func (f fakePinger) Ping(context.Context) error { return f.err }
 
 func TestHealthzOK(t *testing.T) {
-	router := NewRouter(fakePinger{})
+	h := healthHandler(fakePinger{})
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	router.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -33,11 +33,11 @@ func TestHealthzOK(t *testing.T) {
 }
 
 func TestHealthzDBDown(t *testing.T) {
-	router := NewRouter(fakePinger{err: errors.New("boom")})
+	h := healthHandler(fakePinger{err: errors.New("boom")})
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
-	router.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503, got %d", rec.Code)
