@@ -1,0 +1,22 @@
+# Binaries
+bin/
+*.exe
+
+# Environment
+.env
+.env.local
+
+# Dependencies / build output
+node_modules/
+.next/
+dist/
+out/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Test / coverage
+*.out
+coverage/
