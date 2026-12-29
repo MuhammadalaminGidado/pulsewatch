@@ -30,15 +30,65 @@ npm run dev
 
 Open http://localhost:3000, create an account, and add your first monitor.
 
+To load demo data instead (one account, four monitors, seven days of check
+history with past incidents):
+
+```bash
+make seed
+```
+
+Log in with `demo@pulsewatch.dev` / `pulsewatch-demo`. The seed is idempotent
+and writes history through the real incident state machine, so the incident
+timeline, uptime strips, and public snapshots all contain consistent data.
+
 The server applies embedded SQL migrations on startup. The Next.js app proxies
 `/api/*` to `PULSEWATCH_API_URL` (default `http://localhost:8080`), so the
 browser only talks to the Next.js origin. If you change the web port, add its
 origin to `ALLOWED_ORIGINS` for the API.
 
+## Docker
+
+Run the whole stack (Postgres, API, dashboard) in containers:
+
+```bash
+docker compose up -d --build
+make seed          # optional demo data, runs from the host against port 5433
+open http://localhost:3000
+```
+
+The API image is a multi-stage Go build on Alpine; the web image runs Next.js
+in standalone mode. Both rewrites and probes resolve inside the compose
+network, so no other configuration is required for local use.
+
+## Configuration
+
+All API variables have development defaults; set them explicitly in
+production. `.env.example` lists every key.
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | `postgres://…:5433/pulsewatch` | PostgreSQL connection string |
+| `PORT` | `8080` | API listen port |
+| `APP_ENV` | `development` | `development` or `production` |
+| `SESSION_SECRET` | `dev-secret-change-me` | Signs session cookies; must be set in production |
+| `SESSION_TTL` | `168h` | Session cookie lifetime |
+| `ALLOWED_ORIGINS` | `http://localhost:3000` | Browser origins allowed to send mutating requests |
+| `WORKER_CONCURRENCY` | `10` | Maximum concurrent HTTP probes (1–100) |
+| `FAILURE_THRESHOLD` | `3` | Consecutive failures required to open an incident |
+| `SUCCESS_THRESHOLD` | `2` | Consecutive successes required to resolve an incident |
+| `PUBLIC_CACHE_TTL` | `30s` | In-memory TTL for public snapshot responses |
+
+Web (`web/.env.local`):
+
+| Variable | Default | Description |
+|---|---|---|
+| `PULSEWATCH_API_URL` | `http://localhost:8080` | API origin for server-side fetches and `/api/*` rewrites |
+
 ## Project layout
 
 ```
 cmd/pulsewatch/       application entrypoint (API + prober)
+cmd/pulsewatch-seed/  demo data generator (users, monitors, history)
 internal/config/      environment configuration
 internal/db/          connection pool + embedded migrations
 internal/httpapi/     HTTP router and handlers
@@ -119,4 +169,4 @@ and skip automatically when the database is unreachable.
 - [x] Status pages API
 - [x] Next.js dashboard
 - [x] Public status pages (per-monitor and aggregate)
-- [ ] Polish: seed data, Dockerfile, docs
+- [x] Polish: seed data, Dockerfile, docs

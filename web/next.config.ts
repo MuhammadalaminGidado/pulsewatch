@@ -6,6 +6,8 @@ import type { NextConfig } from "next";
 const apiURL = process.env.PULSEWATCH_API_URL ?? "http://localhost:8080";
 
 const nextConfig: NextConfig = {
+  // Emit a minimal self-contained server for the production Docker image.
+  output: "standalone",
   // Keep generated agent-instruction files out of the repository.
   agentRules: false,
   experimental: {

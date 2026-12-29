@@ -1,0 +1,10 @@
+.git
+.opencode
+bin/
+coverage/
+*.out
+.env
+.env.local
+web/node_modules
+web/.next
+web/tsconfig.tsbuildinfo
