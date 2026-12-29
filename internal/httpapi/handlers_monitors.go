@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"time"
+
 	"github.com/google/uuid"
 
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/auth"
@@ -127,6 +129,8 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not create monitor")
 		return
 	}
+	// Seed the initial snapshot so public pages show "pending" immediately.
+	_ = s.snapshots.RefreshMonitor(r.Context(), s.pool, monitor.ID, time.Now())
 	writeJSON(w, http.StatusCreated, monitor)
 }
 
@@ -219,6 +223,10 @@ func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "monitor not found")
 		return
 	}
+	// Remember which status pages included this monitor so their snapshots can
+	// be rebuilt after the membership rows cascade away.
+	pageIDs, _ := s.statusPages.PageIDsForMonitor(r.Context(), s.pool, id)
+
 	err := s.monitors.Delete(r.Context(), userID, id)
 	if errors.Is(err, monitors.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "monitor not found")
@@ -227,6 +235,9 @@ func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not delete monitor")
 		return
+	}
+	for _, pageID := range pageIDs {
+		s.refreshPageSnapshot(r, pageID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

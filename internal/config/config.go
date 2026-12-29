@@ -30,6 +30,8 @@ type Config struct {
 	// SuccessThreshold is the number of consecutive successful checks required
 	// to resolve an open incident.
 	SuccessThreshold int
+	// PublicCacheTTL is how long public status snapshots are cached in memory.
+	PublicCacheTTL time.Duration
 }
 
 // Load reads configuration from environment variables, applying development
@@ -45,6 +47,7 @@ func Load() Config {
 		WorkerCount:      parseIntInRange("WORKER_CONCURRENCY", 10, 1, 100),
 		FailureThreshold: parseIntInRange("FAILURE_THRESHOLD", 3, 1, 20),
 		SuccessThreshold: parseIntInRange("SUCCESS_THRESHOLD", 2, 1, 20),
+		PublicCacheTTL:   parseDuration("PUBLIC_CACHE_TTL", 30*time.Second),
 	}
 }
 

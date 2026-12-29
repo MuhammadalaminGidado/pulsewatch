@@ -2,18 +2,16 @@ package monitors
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/slug"
 )
 
 const (
@@ -198,43 +196,5 @@ func scanMonitor(row rowScanner) (Monitor, error) {
 // GenerateSlug builds a URL-safe slug from name plus a short random suffix, so
 // public links remain shareable but not trivially guessable.
 func GenerateSlug(name string) (string, error) {
-	base := slugify(name)
-	const maxBase = 40
-	if len(base) > maxBase {
-		base = strings.TrimRight(base[:maxBase], "-")
-	}
-	if base == "" {
-		base = "monitor"
-	}
-	suffix, err := randomSuffix(4)
-	if err != nil {
-		return "", err
-	}
-	return base + "-" + suffix, nil
-}
-
-func slugify(s string) string {
-	var b strings.Builder
-	lastDash := false
-	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
-		switch {
-		case unicode.IsLetter(r) && r <= unicode.MaxASCII, unicode.IsDigit(r) && r <= unicode.MaxASCII:
-			b.WriteRune(r)
-			lastDash = false
-		default:
-			if !lastDash && b.Len() > 0 {
-				b.WriteByte('-')
-				lastDash = true
-			}
-		}
-	}
-	return strings.Trim(b.String(), "-")
-}
-
-func randomSuffix(nBytes int) (string, error) {
-	buf := make([]byte, nBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("random suffix: %w", err)
-	}
-	return hex.EncodeToString(buf), nil
+	return slug.Generate(name)
 }

@@ -46,6 +46,16 @@ internal/httpapi/     HTTP router and handlers
 | GET | `/api/monitors/{id}/series?window=24h` | yes | Bucketed latency/uptime series |
 | GET | `/api/monitors/{id}/checks?limit=100` | yes | Recent raw check results |
 | GET | `/api/monitors/{id}/incidents` | yes | Incident timeline |
+| GET/POST | `/api/status-pages` | yes | List / create aggregate status pages |
+| GET/PATCH/DELETE | `/api/status-pages/{id}` | yes | Manage one status page |
+| POST | `/api/status-pages/{id}/monitors` | yes | Add a monitor to a status page |
+| DELETE | `/api/status-pages/{id}/monitors/{monitorId}` | yes | Remove a monitor from a status page |
+| GET | `/api/public/monitors/{slug}` | no | Cached public snapshot for one monitor |
+| GET | `/api/public/status/{slug}` | no | Cached public snapshot for an aggregate page |
+
+Public endpoints serve precomputed snapshots from PostgreSQL through a short
+in-memory TTL cache (`PUBLIC_CACHE_TTL`, default `30s`) with `ETag` /
+`If-None-Match` support and never query `check_logs` or touch the prober.
 
 Incidents open after `FAILURE_THRESHOLD` (default 3) consecutive failed checks and
 resolve after `SUCCESS_THRESHOLD` (default 2) consecutive successful checks. The
@@ -71,7 +81,7 @@ and skip automatically when the database is unreachable.
 - [x] Auth + monitors CRUD
 - [x] Prober: scheduler, bounded worker pool, HTTP checker
 - [x] Incidents + latency/uptime rollups + snapshots
-- [ ] Status pages API
+- [x] Status pages API
 - [ ] Next.js dashboard
 - [ ] Public status pages (per-monitor and aggregate)
 - [ ] Polish: seed data, Dockerfile, docs
