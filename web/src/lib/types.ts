@@ -77,6 +77,40 @@ export type StatusPage = {
   updated_at: string;
 };
 
+export type PublicLastCheck = {
+  is_up: boolean;
+  status_code: number | null;
+  response_time_ms: number;
+  error?: string;
+  checked_at: string;
+};
+
+/** Precomputed snapshot served by /api/public/monitors/{slug}. */
+export type PublicMonitorSnapshot = {
+  monitor_id: string;
+  name: string;
+  slug: string;
+  url: string;
+  interval_seconds: number;
+  is_active: boolean;
+  status: string;
+  last_check: PublicLastCheck | null;
+  summary: Summary;
+  checks: Check[];
+  incidents: Incident[];
+  refreshed_at: string;
+};
+
+/** Precomputed snapshot served by /api/public/status/{slug}. */
+export type PublicStatusPageSnapshot = {
+  page_id: string;
+  name: string;
+  slug: string;
+  overall_status: string;
+  monitors: PublicMonitorSnapshot[];
+  refreshed_at: string;
+};
+
 export type WindowKey = "24h" | "7d" | "30d" | "90d";
 
 export const WINDOW_KEYS: WindowKey[] = ["24h", "7d", "30d", "90d"];

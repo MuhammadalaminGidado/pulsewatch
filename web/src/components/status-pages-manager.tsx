@@ -332,9 +332,9 @@ export function StatusPagesManager({
                             </code>
                           </div>
                           <p className="mt-1 truncate text-xs text-zinc-500">
-                            Public endpoint:{" "}
+                            Public page:{" "}
                             <code className="text-zinc-600">
-                              /api/public/status/{page.slug}
+                              /status/{page.slug}
                             </code>
                           </p>
                         </>
@@ -343,13 +343,22 @@ export function StatusPagesManager({
 
                     {isRenaming ? null : (
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <a
-                          href={`/api/public/status/${page.slug}`}
+                        <Link
+                          href={`/status/${page.slug}`}
                           target="_blank"
                           rel="noreferrer"
                           className={secondaryButtonClass}
                         >
-                          Public JSON ↗
+                          View page ↗
+                        </Link>
+                        <a
+                          href={`/api/public/status/${page.slug}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-md px-2 py-1 text-xs font-medium text-zinc-500 underline-offset-4 transition hover:text-zinc-900 hover:underline"
+                          title="Public JSON snapshot"
+                        >
+                          JSON
                         </a>
                         <button
                           type="button"

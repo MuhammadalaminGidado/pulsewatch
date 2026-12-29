@@ -406,6 +406,79 @@ func TestPublicResponseCacheExpires(t *testing.T) {
 	}
 }
 
+func TestMonitorUpdateRefreshesPublicSnapshots(t *testing.T) {
+	h, pool := newTestServer(t)
+	cookie := registerUser(t, h, "refresh@example.com")
+	m := createMonitorViaAPI(t, h, cookie, "API", "https://api.example.com/health")
+	monitorID := m["id"].(string)
+	slug := m["slug"].(string)
+
+	proberStore := wireProber(pool, 2, 1)
+	recordCheck(t, proberStore, monitorID, true, time.Now().UTC().Truncate(time.Second))
+
+	// Sanity check: the public snapshot is up before the update.
+	rec := doJSON(t, h, http.MethodGet, "/api/public/monitors/"+slug, nil, nil, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("public monitor: %d %s", rec.Code, rec.Body.String())
+	}
+	var before snapshots.MonitorSnapshot
+	decodeBody(t, rec, &before)
+	if before.Status != snapshots.StatusUp {
+		t.Fatalf("expected up snapshot before update, got %q", before.Status)
+	}
+
+	// Add the monitor to a status page so we can verify the page snapshot is
+	// refreshed as well.
+	rec = doJSON(t, h, http.MethodPost, "/api/status-pages", map[string]any{
+		"name": "Acme Status", "monitor_ids": []string{monitorID},
+	}, cookie, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create page: %d %s", rec.Code, rec.Body.String())
+	}
+	var page statuspages.Page
+	decodeBody(t, rec, &page)
+
+	// Renaming and pausing refreshes the snapshot immediately, without waiting
+	// for the next probe.
+	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+monitorID, map[string]any{
+		"name": "Payments API", "is_active": false,
+	}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pause monitor: %d %s", rec.Code, rec.Body.String())
+	}
+
+	snapshotStore := snapshots.NewStore(pool)
+	paused, err := snapshotStore.Get(context.Background(), mustParseUUID(t, monitorID))
+	if err != nil {
+		t.Fatalf("get snapshot after pause: %v", err)
+	}
+	if paused.Status != snapshots.StatusPaused || paused.Name != "Payments API" {
+		t.Fatalf("expected paused snapshot named Payments API, got %q (%q)", paused.Status, paused.Name)
+	}
+	pageSnap, err := snapshotStore.GetStatusPage(context.Background(), page.ID)
+	if err != nil {
+		t.Fatalf("get page snapshot after pause: %v", err)
+	}
+	if pageSnap.OverallStatus != snapshots.StatusPaused || len(pageSnap.Monitors) != 1 || pageSnap.Monitors[0].Name != "Payments API" {
+		t.Fatalf("expected page snapshot to reflect paused rename, got %+v", pageSnap)
+	}
+
+	// Resuming restores the previously observed healthy status.
+	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+monitorID, map[string]any{
+		"is_active": true,
+	}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resume monitor: %d %s", rec.Code, rec.Body.String())
+	}
+	resumed, err := snapshotStore.Get(context.Background(), mustParseUUID(t, monitorID))
+	if err != nil {
+		t.Fatalf("get snapshot after resume: %v", err)
+	}
+	if resumed.Status != snapshots.StatusUp {
+		t.Fatalf("expected up snapshot after resume, got %q", resumed.Status)
+	}
+}
+
 func mustParseUUID(t *testing.T, s string) uuid.UUID {
 	t.Helper()
 	id, err := uuid.Parse(s)

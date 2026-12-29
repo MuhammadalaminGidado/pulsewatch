@@ -231,13 +231,21 @@ export function MonitorDetail({
               <span>
                 Last check {latest ? formatDateTime(latest.checked_at) : "never"}
               </span>
-              <a
-                href={`/api/public/monitors/${monitor.slug}`}
+              <Link
+                href={`/m/${monitor.slug}`}
                 target="_blank"
                 rel="noreferrer"
                 className="font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline"
               >
-                Public JSON ↗
+                Public page ↗
+              </Link>
+              <a
+                href={`/api/public/monitors/${monitor.slug}`}
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-zinc-500 underline-offset-4 transition hover:text-zinc-900 hover:underline"
+              >
+                JSON
               </a>
             </div>
           </div>

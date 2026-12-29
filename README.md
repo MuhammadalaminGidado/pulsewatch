@@ -75,6 +75,16 @@ web/                  Next.js dashboard
 | GET | `/api/public/monitors/{slug}` | no | Cached public snapshot for one monitor |
 | GET | `/api/public/status/{slug}` | no | Cached public snapshot for an aggregate page |
 
+Public snapshots are also rendered as shareable HTML pages:
+
+| Path | Description |
+|---|---|
+| `/m/{slug}` | Public per-monitor page: live status, uptime strip, incident history |
+| `/status/{slug}` | Public aggregate status page for a status page's monitors |
+
+Both pages are server-rendered from the cached snapshot endpoints, send no
+cookies, and revalidate every 30 seconds.
+
 Public endpoints serve precomputed snapshots from PostgreSQL through a short
 in-memory TTL cache (`PUBLIC_CACHE_TTL`, default `30s`) with `ETag` /
 `If-None-Match` support and never query `check_logs` or touch the prober.
@@ -108,5 +118,5 @@ and skip automatically when the database is unreachable.
 - [x] Incidents + latency/uptime rollups + snapshots
 - [x] Status pages API
 - [x] Next.js dashboard
-- [ ] Public status pages (per-monitor and aggregate)
+- [x] Public status pages (per-monitor and aggregate)
 - [ ] Polish: seed data, Dockerfile, docs

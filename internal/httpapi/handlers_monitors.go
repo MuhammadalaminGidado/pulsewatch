@@ -213,6 +213,9 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not update monitor")
 		return
 	}
+	// Refresh the public snapshot (and any status pages containing it) so
+	// renames, URL changes, and pause/resume show up before the next probe.
+	_ = s.snapshots.RefreshMonitor(r.Context(), s.pool, monitor.ID, time.Now())
 	writeJSON(w, http.StatusOK, monitor)
 }
 
