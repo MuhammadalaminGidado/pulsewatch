@@ -6,9 +6,11 @@ tracking, incident timelines, and clean public status pages for engineering team
 ## Stack
 
 - **Backend:** Go, PostgreSQL
-- **Frontend:** Next.js, Tailwind CSS (in `web/`, added in a later milestone)
+- **Frontend:** Next.js 16 (App Router), React 19, Tailwind CSS 4, Recharts
 
 ## Quick start
+
+Backend (terminal 1):
 
 ```bash
 cp .env.example .env
@@ -17,15 +19,35 @@ go run ./cmd/pulsewatch
 curl http://localhost:8080/healthz
 ```
 
-The server applies embedded SQL migrations on startup.
+Dashboard (terminal 2):
+
+```bash
+cd web
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+Open http://localhost:3000, create an account, and add your first monitor.
+
+The server applies embedded SQL migrations on startup. The Next.js app proxies
+`/api/*` to `PULSEWATCH_API_URL` (default `http://localhost:8080`), so the
+browser only talks to the Next.js origin. If you change the web port, add its
+origin to `ALLOWED_ORIGINS` for the API.
 
 ## Project layout
 
 ```
-cmd/pulsewatch/       application entrypoint
+cmd/pulsewatch/       application entrypoint (API + prober)
 internal/config/      environment configuration
 internal/db/          connection pool + embedded migrations
 internal/httpapi/     HTTP router and handlers
+internal/prober/      checker, worker pool, scheduler
+internal/incidents/   incident state machine
+internal/rollups/     uptime/latency rollups
+internal/snapshots/   public snapshot materialization
+internal/statuspages/ aggregate status pages
+web/                  Next.js dashboard
 ```
 
 ## API
@@ -68,7 +90,10 @@ State-changing requests with a foreign `Origin` header are rejected.
 ## Tests
 
 ```bash
-go test ./...
+go test ./cmd/... ./internal/...   # make test
+
+# Frontend
+cd web && npm run typecheck && npm run lint && npm run build
 ```
 
 Integration tests use `TEST_DATABASE_URL` (default
@@ -82,6 +107,6 @@ and skip automatically when the database is unreachable.
 - [x] Prober: scheduler, bounded worker pool, HTTP checker
 - [x] Incidents + latency/uptime rollups + snapshots
 - [x] Status pages API
-- [ ] Next.js dashboard
+- [x] Next.js dashboard
 - [ ] Public status pages (per-monitor and aggregate)
 - [ ] Polish: seed data, Dockerfile, docs
