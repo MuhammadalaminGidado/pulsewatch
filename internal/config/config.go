@@ -43,7 +43,7 @@ func Load() Config {
 		Env:              getenv("APP_ENV", "development"),
 		SessionSecret:    getenv("SESSION_SECRET", "dev-secret-change-me"),
 		SessionTTL:       parseDuration("SESSION_TTL", 7*24*time.Hour),
-		AllowedOrigins:   splitList(getenv("ALLOWED_ORIGINS", "http://localhost:3000")),
+		AllowedOrigins:   splitList(getenv("ALLOWED_ORIGINS", "http://localhost:3001")),
 		WorkerCount:      parseIntInRange("WORKER_CONCURRENCY", 10, 1, 100),
 		FailureThreshold: parseIntInRange("FAILURE_THRESHOLD", 3, 1, 20),
 		SuccessThreshold: parseIntInRange("SUCCESS_THRESHOLD", 2, 1, 20),

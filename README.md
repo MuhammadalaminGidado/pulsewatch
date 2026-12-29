@@ -28,7 +28,7 @@ npm install
 npm run dev
 ```
 
-Open "<http://localhost:3000>", create an account, and add your first monitor.
+Open "<http://localhost:3001>", create an account, and add your first monitor.
 
 To load demo data instead (one account, four monitors, seven days of check
 history with past incidents):
@@ -53,7 +53,7 @@ Run the whole stack (Postgres, API, dashboard) in containers:
 ```bash
 docker compose up -d --build
 make seed          # optional demo data, runs from the host against port 5433
-open http://localhost:3000
+open http://localhost:3001
 ```
 
 The API image is a multi-stage Go build on Alpine; the web image runs Next.js
@@ -72,7 +72,7 @@ production. `.env.example` lists every key.
 | `APP_ENV` | `development` | `development` or `production` |
 | `SESSION_SECRET` | `dev-secret-change-me` | Signs session cookies; must be set in production |
 | `SESSION_TTL` | `168h` | Session cookie lifetime |
-| `ALLOWED_ORIGINS` | `http://localhost:3000` | Browser origins allowed to send mutating requests |
+| `ALLOWED_ORIGINS` | `http://localhost:3001` | Browser origins allowed to send mutating requests |
 | `WORKER_CONCURRENCY` | `10` | Maximum concurrent HTTP probes (1–100) |
 | `FAILURE_THRESHOLD` | `3` | Consecutive failures required to open an incident |
 | `SUCCESS_THRESHOLD` | `2` | Consecutive successes required to resolve an incident |
