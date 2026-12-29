@@ -42,6 +42,15 @@ internal/httpapi/     HTTP router and handlers
 | GET | `/api/monitors/{id}` | yes | Fetch one monitor |
 | PATCH | `/api/monitors/{id}` | yes | Update name, URL, interval, or active flag |
 | DELETE | `/api/monitors/{id}` | yes | Delete a monitor |
+| GET | `/api/monitors/{id}/summary` | yes | Uptime + latency rollups for 24h/7d/30d/90d |
+| GET | `/api/monitors/{id}/series?window=24h` | yes | Bucketed latency/uptime series |
+| GET | `/api/monitors/{id}/checks?limit=100` | yes | Recent raw check results |
+| GET | `/api/monitors/{id}/incidents` | yes | Incident timeline |
+
+Incidents open after `FAILURE_THRESHOLD` (default 3) consecutive failed checks and
+resolve after `SUCCESS_THRESHOLD` (default 2) consecutive successful checks. The
+latest public snapshot per monitor is stored in `monitor_snapshots` and refreshed
+in the same transaction as each check result.
 
 Session tokens are signed JWTs stored in an `httpOnly`, `SameSite=Lax` cookie.
 State-changing requests with a foreign `Origin` header are rejected.
@@ -61,7 +70,7 @@ and skip automatically when the database is unreachable.
 - [x] Scaffold: config, database pool, migrations, health check
 - [x] Auth + monitors CRUD
 - [x] Prober: scheduler, bounded worker pool, HTTP checker
-- [ ] Incidents + latency/uptime rollups + snapshots
+- [x] Incidents + latency/uptime rollups + snapshots
 - [ ] Status pages API
 - [ ] Next.js dashboard
 - [ ] Public status pages (per-monitor and aggregate)

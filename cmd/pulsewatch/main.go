@@ -12,11 +12,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/config"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/db"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/httpapi"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/incidents"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/prober"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/snapshots"
 )
 
 func main() {
@@ -52,6 +55,14 @@ func run(logger *slog.Logger) error {
 
 	// Wire and start the prober: bounded worker pool + scheduler.
 	proberStore := prober.NewStore(pool)
+	incidentProcessor := incidents.NewProcessor(cfg.FailureThreshold, cfg.SuccessThreshold)
+	snapshotStore := snapshots.NewStore(pool)
+	proberStore.AfterCheck = func(ctx context.Context, tx pgx.Tx, res prober.CheckResult) error {
+		if err := incidentProcessor.AfterCheck(ctx, tx, res); err != nil {
+			return err
+		}
+		return snapshotStore.RefreshMonitor(ctx, tx, res.MonitorID, res.CheckedAt)
+	}
 	checker := prober.NewChecker()
 	var scheduler *prober.Scheduler
 	workerPool := prober.NewPool(cfg.WorkerCount, checker, proberStore, logger, func(id uuid.UUID) {

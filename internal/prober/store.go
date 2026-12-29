@@ -83,12 +83,6 @@ func (s *Store) RecordResult(ctx context.Context, res CheckResult) error {
 		return fmt.Errorf("insert check log: %w", err)
 	}
 
-	if s.AfterCheck != nil {
-		if err := s.AfterCheck(ctx, tx, res); err != nil {
-			return fmt.Errorf("after check hook: %w", err)
-		}
-	}
-
 	tag, err := tx.Exec(ctx, `
 		UPDATE monitors SET last_checked_at = $2 WHERE id = $1
 	`, res.MonitorID, res.CheckedAt)
@@ -97,6 +91,12 @@ func (s *Store) RecordResult(ctx context.Context, res CheckResult) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("monitor %s not found", res.MonitorID)
+	}
+
+	if s.AfterCheck != nil {
+		if err := s.AfterCheck(ctx, tx, res); err != nil {
+			return fmt.Errorf("after check hook: %w", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

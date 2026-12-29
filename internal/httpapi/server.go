@@ -55,6 +55,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/monitors/{id}", s.withAuth(s.handleGetMonitor))
 	mux.Handle("PATCH /api/monitors/{id}", s.withAuth(s.handleUpdateMonitor))
 	mux.Handle("DELETE /api/monitors/{id}", s.withAuth(s.handleDeleteMonitor))
+	mux.Handle("GET /api/monitors/{id}/summary", s.withAuth(s.handleMonitorSummary))
+	mux.Handle("GET /api/monitors/{id}/series", s.withAuth(s.handleMonitorSeries))
+	mux.Handle("GET /api/monitors/{id}/checks", s.withAuth(s.handleMonitorChecks))
+	mux.Handle("GET /api/monitors/{id}/incidents", s.withAuth(s.handleMonitorIncidents))
 
 	return originGuard(s.cfg.AllowedOrigins, mux)
 }
