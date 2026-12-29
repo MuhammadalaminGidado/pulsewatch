@@ -26,7 +26,7 @@ services:
       PORT: "8080"
       APP_ENV: ${APP_ENV:-production}
       SESSION_SECRET: ${SESSION_SECRET:-dev-secret-change-me}
-      ALLOWED_ORIGINS: http://localhost:3000
+      ALLOWED_ORIGINS: http://localhost:3001
     depends_on:
       postgres:
         condition: service_healthy
@@ -38,8 +38,9 @@ services:
       args:
         PULSEWATCH_API_URL: http://api:8080
     ports:
-      - "3000:3000"
+      - "3001:3001"
     environment:
+      PORT: "3001"
       PULSEWATCH_API_URL: http://api:8080
     depends_on:
       - api
