@@ -59,6 +59,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/auth/me", s.withAuth(s.handleMe))
 
 	mux.Handle("GET /api/monitors", s.withAuth(s.handleListMonitors))
+	mux.Handle("GET /api/monitors/overview", s.withAuth(s.handleMonitorsOverview))
 	mux.Handle("POST /api/monitors", s.withAuth(s.handleCreateMonitor))
 	mux.Handle("GET /api/monitors/{id}", s.withAuth(s.handleGetMonitor))
 	mux.Handle("PATCH /api/monitors/{id}", s.withAuth(s.handleUpdateMonitor))

@@ -351,7 +351,9 @@ func TestStatusPagesAndPublicAPI(t *testing.T) {
 
 func TestPublicResponseCacheExpires(t *testing.T) {
 	cfg := defaultTestConfig()
-	cfg.PublicCacheTTL = 20 * time.Millisecond
+	// Wide enough that recording a check between the two requests cannot race
+	// the TTL under load, short enough to keep the test fast.
+	cfg.PublicCacheTTL = 200 * time.Millisecond
 	h, pool := newTestServerWithConfig(t, cfg)
 	cookie := registerUser(t, h, "cache-expiry@example.com")
 
@@ -381,7 +383,7 @@ func TestPublicResponseCacheExpires(t *testing.T) {
 		t.Fatalf("expected cached pending response, got %q", cached.Status)
 	}
 
-	time.Sleep(40 * time.Millisecond)
+	time.Sleep(250 * time.Millisecond)
 	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/public/monitors/"+slug, nil)
 	h.ServeHTTP(rec, req)
@@ -399,7 +401,7 @@ func TestPublicResponseCacheExpires(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("delete monitor: %d", rec.Code)
 	}
-	time.Sleep(40 * time.Millisecond)
+	time.Sleep(250 * time.Millisecond)
 	rec = doJSON(t, h, http.MethodGet, "/api/public/monitors/"+slug, nil, nil, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 after delete + TTL, got %d", rec.Code)

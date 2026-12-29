@@ -3,8 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/snapshots"
 )
 
 func TestResponseCacheTTLAndErrors(t *testing.T) {
@@ -75,6 +79,116 @@ func TestResponseCacheDefaultTTL(t *testing.T) {
 	c := newResponseCache(0)
 	if c.ttl != defaultPublicCacheTTL {
 		t.Fatalf("expected default TTL %v, got %v", defaultPublicCacheTTL, c.ttl)
+	}
+}
+
+func TestResponseCacheCoalescesConcurrentLoads(t *testing.T) {
+	c := newResponseCache(time.Minute)
+
+	var loads atomic.Int32
+	release := make(chan struct{})
+	load := func(context.Context) ([]byte, error) {
+		loads.Add(1)
+		<-release
+		return []byte(`{"ok":true}`), nil
+	}
+
+	const callers = 8
+	var wg sync.WaitGroup
+	results := make([]string, callers)
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			body, _, err := c.getOrLoad(context.Background(), "hot", load)
+			if err != nil {
+				t.Errorf("caller %d: %v", i, err)
+				return
+			}
+			results[i] = string(body)
+		}(i)
+	}
+
+	// Give every goroutine time to enter getOrLoad before releasing the load.
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if got := loads.Load(); got != 1 {
+		t.Fatalf("expected 1 shared load, got %d", got)
+	}
+	for i, body := range results {
+		if body != `{"ok":true}` {
+			t.Errorf("caller %d got %q", i, body)
+		}
+	}
+}
+
+func TestResponseCacheCachesNotFoundBriefly(t *testing.T) {
+	c := newResponseCache(time.Minute)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+
+	loads := 0
+	load := func(context.Context) ([]byte, error) {
+		loads++
+		return nil, snapshots.ErrNotFound
+	}
+
+	for i := 0; i < 3; i++ {
+		if _, _, err := c.getOrLoad(context.Background(), "missing", load); !errors.Is(err, snapshots.ErrNotFound) {
+			t.Fatalf("expected not found, got %v", err)
+		}
+	}
+	if loads != 1 {
+		t.Fatalf("expected not-found result to be cached, load called %d times", loads)
+	}
+
+	// After the negative TTL the loader runs again.
+	now = now.Add(negativeCacheTTL + time.Second)
+	if _, _, err := c.getOrLoad(context.Background(), "missing", load); !errors.Is(err, snapshots.ErrNotFound) {
+		t.Fatalf("expected not found after TTL, got %v", err)
+	}
+	if loads != 2 {
+		t.Fatalf("expected reload after negative TTL, load called %d times", loads)
+	}
+}
+
+func TestResponseCacheEvictsExpiredAndOldest(t *testing.T) {
+	c := newResponseCache(time.Minute)
+	c.maxEntries = 3
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+
+	load := func(context.Context) ([]byte, error) { return []byte(`{"ok":true}`), nil }
+	for _, key := range []string{"a", "b", "c"} {
+		if _, _, err := c.getOrLoad(context.Background(), key, load); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Second)
+	}
+
+	// Expire "a" and add a fourth entry: the expired one is swept first.
+	now = now.Add(2 * time.Minute)
+	if _, _, err := c.getOrLoad(context.Background(), "d", load); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.entries) > c.maxEntries {
+		t.Fatalf("cache grew past cap: %d entries", len(c.entries))
+	}
+	if _, ok := c.entries["a"]; ok {
+		t.Fatal("expected expired entry to be evicted")
+	}
+
+	// Keep adding entries; the map must never exceed the cap.
+	for i := 0; i < 20; i++ {
+		now = now.Add(time.Second)
+		if _, _, err := c.getOrLoad(context.Background(), "key-"+string(rune('a'+i)), load); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.entries) > c.maxEntries {
+			t.Fatalf("cache grew past cap: %d entries", len(c.entries))
+		}
 	}
 }
 

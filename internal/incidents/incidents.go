@@ -143,6 +143,36 @@ func failureReason(res prober.CheckResult) string {
 	return "probe failed"
 }
 
+// OpenByMonitors returns the open incident (if any) for each of monitorIDs,
+// keyed by monitor ID.
+func OpenByMonitors(ctx context.Context, q Queryer, monitorIDs []uuid.UUID) (map[uuid.UUID]Incident, error) {
+	out := make(map[uuid.UUID]Incident, len(monitorIDs))
+	if len(monitorIDs) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `
+		SELECT id, monitor_id, started_at, resolved_at, summary
+		FROM incidents
+		WHERE monitor_id = ANY($1) AND resolved_at IS NULL
+	`, monitorIDs)
+	if err != nil {
+		return nil, fmt.Errorf("open incidents for monitors: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var inc Incident
+		if err := rows.Scan(&inc.ID, &inc.MonitorID, &inc.StartedAt, &inc.ResolvedAt, &inc.Summary); err != nil {
+			return nil, fmt.Errorf("scan open incident: %w", err)
+		}
+		out[inc.MonitorID] = inc
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate open incidents: %w", err)
+	}
+	return out, nil
+}
+
 // ListByMonitor returns the most recent incidents for a monitor, newest first.
 func ListByMonitor(ctx context.Context, q Queryer, monitorID uuid.UUID, limit int) ([]Incident, error) {
 	if limit <= 0 {

@@ -124,6 +124,55 @@ func TestRefreshProducesSnapshotThroughCheckLifecycle(t *testing.T) {
 	}
 }
 
+func TestSnapshotReusesSummaryWithinRefreshInterval(t *testing.T) {
+	pool := testutil.OpenDB(t)
+	ctx := context.Background()
+
+	userID := testutil.SeedUser(t, pool)
+	monitorID := testutil.SeedMonitor(t, pool, userID, "Billing", "https://billing.example.com")
+
+	proberStore, snapshotStore := wire(pool, 2, 2)
+	base := time.Date(2026, 4, 1, 9, 0, 0, 0, time.UTC)
+
+	recordStatus(t, proberStore, monitorID, true, base)
+	snap, err := snapshotStore.Get(ctx, monitorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Summary.Windows["24h"].Checks != 1 || !snap.SummaryRefreshedAt.Equal(base) {
+		t.Fatalf("expected fresh summary with 1 check, got %+v at %v", snap.Summary.Windows["24h"], snap.SummaryRefreshedAt)
+	}
+
+	// Ten seconds later: last check and recent checks refresh, but the summary
+	// is reused (still 1 check) to avoid rescanning the 90d window.
+	second := base.Add(10 * time.Second)
+	recordStatus(t, proberStore, monitorID, true, second)
+	snap, err = snapshotStore.Get(ctx, monitorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.RefreshedAt.Equal(second) || snap.LastCheck == nil || !snap.LastCheck.CheckedAt.Equal(second) {
+		t.Fatalf("expected live fields refreshed at %v, got refreshed=%v last=%+v", second, snap.RefreshedAt, snap.LastCheck)
+	}
+	if len(snap.Checks) != 2 {
+		t.Fatalf("expected 2 recent checks, got %d", len(snap.Checks))
+	}
+	if snap.Summary.Windows["24h"].Checks != 1 || !snap.SummaryRefreshedAt.Equal(base) {
+		t.Fatalf("expected reused summary (1 check at %v), got %+v at %v", base, snap.Summary.Windows["24h"], snap.SummaryRefreshedAt)
+	}
+
+	// Once the interval has elapsed the summary is recomputed with all checks.
+	third := base.Add(61 * time.Second)
+	recordStatus(t, proberStore, monitorID, true, third)
+	snap, err = snapshotStore.Get(ctx, monitorID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Summary.Windows["24h"].Checks != 3 || !snap.SummaryRefreshedAt.Equal(third) {
+		t.Fatalf("expected recomputed summary with 3 checks at %v, got %+v at %v", third, snap.Summary.Windows["24h"], snap.SummaryRefreshedAt)
+	}
+}
+
 func TestSnapshotStatusDegradedWhenFailingBelowThreshold(t *testing.T) {
 	pool := testutil.OpenDB(t)
 	ctx := context.Background()

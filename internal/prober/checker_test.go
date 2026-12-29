@@ -59,6 +59,21 @@ func TestCheckerServerError(t *testing.T) {
 	}
 }
 
+func TestCheckerStopsRedirectLoop(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/loop", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	res := NewChecker().Check(context.Background(), Target{URL: srv.URL + "/loop"})
+	if res.IsUp {
+		t.Fatal("expected redirect loop to be down")
+	}
+	if !strings.Contains(res.Error, "redirects") {
+		t.Fatalf("expected error to mention redirects, got %q", res.Error)
+	}
+}
+
 func TestCheckerRedirectFollowed(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/old", func(w http.ResponseWriter, r *http.Request) {

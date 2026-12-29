@@ -310,3 +310,54 @@ func TestPoolTimeoutIsolatesSlowEndpoint(t *testing.T) {
 		t.Fatal("slow endpoint should record an error")
 	}
 }
+
+func TestPoolCancelsInFlightProbeOnShutdown(t *testing.T) {
+	pool := testutil.OpenDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	started := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
+	monitorID := seedUserAndMonitor(t, pool, srv.URL, 60, 10000, time.Now().Add(-time.Second))
+	store := NewStore(pool)
+	wp := NewPool(1, NewChecker(), store, quietLogger(), func(uuid.UUID) {})
+	wp.Start(ctx)
+	if !wp.Enqueue(Job{Target: Target{ID: monitorID, URL: srv.URL, TimeoutMs: 10000}}) {
+		t.Fatal("enqueue failed")
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe did not start")
+	}
+
+	// Cancelling the pool context must abort the in-flight probe right away
+	// instead of waiting for its 10s per-check timeout.
+	begin := time.Now()
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		wp.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("pool did not cancel the in-flight probe on shutdown")
+	}
+	if elapsed := time.Since(begin); elapsed > 2*time.Second {
+		t.Fatalf("shutdown waited %v for a slow endpoint", elapsed)
+	}
+}

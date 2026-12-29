@@ -112,21 +112,10 @@ func (s *Server) handleMonitorChecks(w http.ResponseWriter, r *http.Request) {
 		since = time.Now().Add(-spec.Duration)
 	}
 
-	checks, err := rollups.RecentChecks(r.Context(), s.pool, id, limit)
+	checks, err := rollups.RecentChecks(r.Context(), s.pool, id, limit, since)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not load checks")
 		return
-	}
-	// RecentChecks is ordered newest first; apply the optional window filter
-	// in memory since the limit already bounds the result set.
-	if !since.IsZero() {
-		filtered := checks[:0]
-		for _, c := range checks {
-			if !c.CheckedAt.Before(since) {
-				filtered = append(filtered, c)
-			}
-		}
-		checks = filtered
 	}
 	writeJSON(w, http.StatusOK, checks)
 }

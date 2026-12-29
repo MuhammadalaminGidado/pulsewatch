@@ -121,7 +121,7 @@ func TestRecentChecks(t *testing.T) {
 	insertCheck(t, pool, monitorID, false, 503, 900, now.Add(-1*time.Minute), "unexpected status 503")
 	insertCheck(t, pool, monitorID, true, 204, 80, now, "")
 
-	checks, err := rollups.RecentChecks(ctx, pool, monitorID, 2)
+	checks, err := rollups.RecentChecks(ctx, pool, monitorID, 2, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,61 @@ func TestRecentChecks(t *testing.T) {
 	}
 	if checks[1].StatusCode == nil || *checks[1].StatusCode != 503 {
 		t.Errorf("expected status 503, got %v", checks[1].StatusCode)
+	}
+
+	// A since bound filters inside SQL, before the limit is applied.
+	recent, err := rollups.RecentChecks(ctx, pool, monitorID, 2, now.Add(-30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recent) != 1 || !recent[0].CheckedAt.Equal(now) {
+		t.Fatalf("expected only the newest check after since, got %+v", recent)
+	}
+}
+
+func TestBatchRollupsAndLatestChecks(t *testing.T) {
+	pool := testutil.OpenDB(t)
+	ctx := context.Background()
+	userID := testutil.SeedUser(t, pool)
+	m1 := testutil.SeedMonitor(t, pool, userID, "API", "https://api.example.com")
+	m2 := testutil.SeedMonitor(t, pool, userID, "Web", "https://web.example.com")
+	m3 := testutil.SeedMonitor(t, pool, userID, "Idle", "https://idle.example.com")
+
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	insertCheck(t, pool, m1, true, 200, 100, now.Add(-10*time.Minute), "")
+	insertCheck(t, pool, m1, true, 200, 300, now.Add(-5*time.Minute), "")
+	insertCheck(t, pool, m2, false, 500, 900, now.Add(-5*time.Minute), "unexpected status 500")
+	// Outside the 24h window: must not contribute to the window stats.
+	insertCheck(t, pool, m2, true, 200, 100, now.Add(-25*time.Hour), "")
+
+	ids := []uuid.UUID{m1, m2, m3}
+	since := now.Add(-24 * time.Hour)
+	stats, err := rollups.WindowStatsForMonitors(ctx, pool, ids, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stats[m1]; got.Checks != 2 || got.UptimePct != 100 || got.AvgResponseMs != 200 {
+		t.Fatalf("unexpected m1 stats: %+v", got)
+	}
+	if got := stats[m2]; got.Checks != 1 || got.UptimePct != 0 {
+		t.Fatalf("unexpected m2 stats: %+v", got)
+	}
+	if _, ok := stats[m3]; ok {
+		t.Fatalf("expected no stats for monitor without checks, got %+v", stats[m3])
+	}
+
+	latest, err := rollups.LatestChecks(ctx, pool, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := latest[m1]; !ok || got.ResponseTimeMs != 300 || !got.CheckedAt.Equal(now.Add(-5*time.Minute)) {
+		t.Fatalf("unexpected latest m1 check: %+v", got)
+	}
+	if got, ok := latest[m2]; !ok || got.IsUp {
+		t.Fatalf("unexpected latest m2 check: %+v", got)
+	}
+	if _, ok := latest[m3]; ok {
+		t.Fatal("expected no latest check for unchecked monitor")
 	}
 }
 

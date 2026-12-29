@@ -34,11 +34,30 @@ type Checker struct {
 	now    func() time.Time
 }
 
-// NewChecker returns a Checker using a standard HTTP client. Timeouts are
-// controlled per call through the context.
+// maxRedirects caps how many redirects a probe follows before giving up.
+const maxRedirects = 5
+
+// NewChecker returns a Checker using a shared HTTP client tuned for a small
+// worker pool: enough idle connections per host to avoid churn across
+// concurrent probes, and a bounded redirect chain. Timeouts are controlled per
+// call through the context.
 func NewChecker() *Checker {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 100
+	transport.MaxIdleConnsPerHost = 16
+	transport.IdleConnTimeout = 90 * time.Second
+
+	client := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return fmt.Errorf("stopped after %d redirects", maxRedirects)
+			}
+			return nil
+		},
+	}
 	return &Checker{
-		client: &http.Client{},
+		client: client,
 		now:    time.Now,
 	}
 }

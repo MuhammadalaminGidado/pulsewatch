@@ -46,18 +46,19 @@ type LastCheck struct {
 
 // MonitorSnapshot is the precomputed payload served to public status pages.
 type MonitorSnapshot struct {
-	MonitorID       uuid.UUID            `json:"monitor_id"`
-	Name            string               `json:"name"`
-	Slug            string               `json:"slug"`
-	URL             string               `json:"url"`
-	IntervalSeconds int                  `json:"interval_seconds"`
-	IsActive        bool                 `json:"is_active"`
-	Status          string               `json:"status"`
-	LastCheck       *LastCheck           `json:"last_check"`
-	Summary         rollups.Summary      `json:"summary"`
-	Checks          []rollups.Check      `json:"checks"`
-	Incidents       []incidents.Incident `json:"incidents"`
-	RefreshedAt     time.Time            `json:"refreshed_at"`
+	MonitorID          uuid.UUID            `json:"monitor_id"`
+	Name               string               `json:"name"`
+	Slug               string               `json:"slug"`
+	URL                string               `json:"url"`
+	IntervalSeconds    int                  `json:"interval_seconds"`
+	IsActive           bool                 `json:"is_active"`
+	Status             string               `json:"status"`
+	LastCheck          *LastCheck           `json:"last_check"`
+	Summary            rollups.Summary      `json:"summary"`
+	SummaryRefreshedAt time.Time            `json:"summary_refreshed_at"`
+	Checks             []rollups.Check      `json:"checks"`
+	Incidents          []incidents.Incident `json:"incidents"`
+	RefreshedAt        time.Time            `json:"refreshed_at"`
 }
 
 // StatusPageSnapshot is the precomputed payload for an aggregate status page.
@@ -80,6 +81,13 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 const recentChecksInSnapshot = 60
 const recentIncidentsInSnapshot = 10
+
+// summaryRefreshInterval bounds how stale the 4-window summary inside a
+// monitor snapshot may be. Snapshot status, last check, recent checks, and
+// incidents always refresh on every check; only the percentile rollups reuse
+// the previous summary within this interval so probes do not re-scan the 90d
+// window each time. Public snapshots are served through a 30s cache anyway.
+const summaryRefreshInterval = 60 * time.Second
 
 // RefreshMonitor recomputes the snapshot for monitorID, upserts it, and
 // refreshes every status page that includes the monitor. It can run inside the
@@ -139,13 +147,14 @@ func (s *Store) buildMonitorSnapshot(ctx context.Context, q Querier, monitorID u
 		return MonitorSnapshot{}, fmt.Errorf("load monitor for snapshot: %w", err)
 	}
 
-	summary, err := rollups.ComputeSummary(ctx, q, monitorID, now)
+	summary, summaryAt, err := s.summaryFor(ctx, q, monitorID, now)
 	if err != nil {
-		return MonitorSnapshot{}, fmt.Errorf("snapshot summary: %w", err)
+		return MonitorSnapshot{}, err
 	}
 	snap.Summary = summary
+	snap.SummaryRefreshedAt = summaryAt
 
-	checks, err := rollups.RecentChecks(ctx, q, monitorID, recentChecksInSnapshot)
+	checks, err := rollups.RecentChecks(ctx, q, monitorID, recentChecksInSnapshot, time.Time{})
 	if err != nil {
 		return MonitorSnapshot{}, fmt.Errorf("snapshot checks: %w", err)
 	}
@@ -189,6 +198,33 @@ func (s *Store) buildMonitorSnapshot(ctx context.Context, q Querier, monitorID u
 	}
 
 	return snap, nil
+}
+
+// summaryFor returns the rollup summary for monitorID, reusing the previous
+// snapshot's summary while it is younger than summaryRefreshInterval.
+func (s *Store) summaryFor(ctx context.Context, q Querier, monitorID uuid.UUID, now time.Time) (rollups.Summary, time.Time, error) {
+	var payload []byte
+	err := q.QueryRow(ctx, `SELECT payload FROM monitor_snapshots WHERE monitor_id = $1`, monitorID).Scan(&payload)
+	if err == nil {
+		var prev struct {
+			Summary            rollups.Summary `json:"summary"`
+			SummaryRefreshedAt time.Time       `json:"summary_refreshed_at"`
+		}
+		if json.Unmarshal(payload, &prev) == nil && !prev.SummaryRefreshedAt.IsZero() && len(prev.Summary.Windows) > 0 {
+			age := now.Sub(prev.SummaryRefreshedAt)
+			if age >= 0 && age < summaryRefreshInterval {
+				return prev.Summary, prev.SummaryRefreshedAt, nil
+			}
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return rollups.Summary{}, time.Time{}, fmt.Errorf("load summary for reuse: %w", err)
+	}
+
+	summary, err := rollups.ComputeSummary(ctx, q, monitorID, now)
+	if err != nil {
+		return rollups.Summary{}, time.Time{}, fmt.Errorf("snapshot summary: %w", err)
+	}
+	return summary, now, nil
 }
 
 // OverallStatus combines member monitor statuses. The worst active status wins

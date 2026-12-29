@@ -24,6 +24,10 @@ type Pool struct {
 	logger  *slog.Logger
 	onDone  func(uuid.UUID)
 	wg      sync.WaitGroup
+	// ctx is the lifecycle context passed to Start; in-flight probes and
+	// result writes are cancelled with it so shutdown does not wait for slow
+	// endpoints to hit their per-check timeout.
+	ctx context.Context
 }
 
 // NewPool creates a Pool. onDone, if non-nil, is called once per job after its
@@ -42,6 +46,7 @@ func NewPool(workers int, checker *Checker, store *Store, logger *slog.Logger, o
 		store:   store,
 		logger:  logger,
 		onDone:  onDone,
+		ctx:     context.Background(),
 	}
 }
 
@@ -51,6 +56,10 @@ func (p *Pool) Capacity() int { return p.workers }
 // Start launches the worker goroutines. They exit when ctx is cancelled and
 // in-flight work completes.
 func (p *Pool) Start(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	p.ctx = ctx
 	for i := 0; i < p.workers; i++ {
 		p.wg.Add(1)
 		go func(worker int) {
@@ -91,11 +100,11 @@ func (p *Pool) execute(job Job) {
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
-	checkCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	checkCtx, cancel := context.WithTimeout(p.ctx, timeout)
 	res := p.checker.Check(checkCtx, job.Target)
 	cancel()
 
-	recordCtx, cancelRecord := context.WithTimeout(context.Background(), 10*time.Second)
+	recordCtx, cancelRecord := context.WithTimeout(p.ctx, 10*time.Second)
 	defer cancelRecord()
 	if err := p.store.RecordResult(recordCtx, res); err != nil {
 		p.logger.Error("record check result failed", "monitor_id", job.Target.ID, "err", err)

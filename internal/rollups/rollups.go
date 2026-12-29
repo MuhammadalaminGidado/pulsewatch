@@ -93,6 +93,47 @@ func ComputeSummary(ctx context.Context, q Querier, monitorID uuid.UUID, now tim
 	return summary, nil
 }
 
+// WindowStatsForMonitors aggregates one time window for many monitors in a
+// single query, keyed by monitor ID. Monitors with no checks in the window are
+// absent from the map.
+func WindowStatsForMonitors(ctx context.Context, q Querier, monitorIDs []uuid.UUID, since time.Time) (map[uuid.UUID]WindowStats, error) {
+	out := make(map[uuid.UUID]WindowStats, len(monitorIDs))
+	if len(monitorIDs) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `
+		SELECT
+			monitor_id,
+			count(*),
+			COALESCE(avg(is_up::int) * 100, 0),
+			COALESCE(avg(response_time_ms) FILTER (WHERE is_up), 0),
+			COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY response_time_ms) FILTER (WHERE is_up), 0),
+			COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms) FILTER (WHERE is_up), 0)
+		FROM check_logs
+		WHERE monitor_id = ANY($1) AND checked_at >= $2
+		GROUP BY monitor_id
+	`, monitorIDs, since)
+	if err != nil {
+		return nil, fmt.Errorf("window stats for monitors: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			id uuid.UUID
+			s  WindowStats
+		)
+		if err := rows.Scan(&id, &s.Checks, &s.UptimePct, &s.AvgResponseMs, &s.P50ResponseMs, &s.P95ResponseMs); err != nil {
+			return nil, fmt.Errorf("scan window stats: %w", err)
+		}
+		out[id] = s
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate window stats: %w", err)
+	}
+	return out, nil
+}
+
 func windowStats(ctx context.Context, q Querier, monitorID uuid.UUID, since time.Time) (WindowStats, error) {
 	var s WindowStats
 	err := q.QueryRow(ctx, `
@@ -114,17 +155,18 @@ func windowStats(ctx context.Context, q Querier, monitorID uuid.UUID, since time
 }
 
 // RecentChecks returns the newest checks for a monitor, most recent first.
-func RecentChecks(ctx context.Context, q Querier, monitorID uuid.UUID, limit int) ([]Check, error) {
+// When since is non-zero only checks at or after since are returned.
+func RecentChecks(ctx context.Context, q Querier, monitorID uuid.UUID, limit int, since time.Time) ([]Check, error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	rows, err := q.Query(ctx, `
 		SELECT id, monitor_id, status_code, response_time_ms, is_up, COALESCE(error, ''), checked_at
 		FROM check_logs
-		WHERE monitor_id = $1
+		WHERE monitor_id = $1 AND ($3::timestamptz IS NULL OR checked_at >= $3)
 		ORDER BY checked_at DESC, id DESC
 		LIMIT $2
-	`, monitorID, limit)
+	`, monitorID, limit, nullableTime(since))
 	if err != nil {
 		return nil, fmt.Errorf("recent checks: %w", err)
 	}
@@ -142,6 +184,45 @@ func RecentChecks(ctx context.Context, q Querier, monitorID uuid.UUID, limit int
 		return nil, fmt.Errorf("iterate checks: %w", err)
 	}
 	return out, nil
+}
+
+// LatestChecks returns the single newest check for each of monitorIDs, keyed
+// by monitor ID. Monitors with no checks are absent from the map.
+func LatestChecks(ctx context.Context, q Querier, monitorIDs []uuid.UUID) (map[uuid.UUID]Check, error) {
+	out := make(map[uuid.UUID]Check, len(monitorIDs))
+	if len(monitorIDs) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `
+		SELECT DISTINCT ON (monitor_id)
+			id, monitor_id, status_code, response_time_ms, is_up, COALESCE(error, ''), checked_at
+		FROM check_logs
+		WHERE monitor_id = ANY($1)
+		ORDER BY monitor_id, checked_at DESC, id DESC
+	`, monitorIDs)
+	if err != nil {
+		return nil, fmt.Errorf("latest checks: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var c Check
+		if err := rows.Scan(&c.ID, &c.MonitorID, &c.StatusCode, &c.ResponseTimeMs, &c.IsUp, &c.Error, &c.CheckedAt); err != nil {
+			return nil, fmt.Errorf("scan latest check: %w", err)
+		}
+		out[c.MonitorID] = c
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate latest checks: %w", err)
+	}
+	return out, nil
+}
+
+func nullableTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }
 
 // Series buckets checks between since (inclusive) and until (exclusive) into
