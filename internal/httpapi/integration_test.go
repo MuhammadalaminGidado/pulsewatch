@@ -210,6 +210,9 @@ func TestMonitorCRUD(t *testing.T) {
 	if created["is_active"].(bool) != true {
 		t.Fatal("expected is_active true by default")
 	}
+	if created["timeout_ms"].(float64) != 10000 {
+		t.Fatalf("expected default timeout 10000, got %v", created["timeout_ms"])
+	}
 	id := created["id"].(string)
 
 	// Create with defaults.
@@ -250,7 +253,7 @@ func TestMonitorCRUD(t *testing.T) {
 
 	// Patch name + active, leave interval untouched.
 	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+id, map[string]any{
-		"name": "Renamed API", "is_active": false,
+		"name": "Renamed API", "is_active": false, "timeout_ms": 5000,
 	}, cookie, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("patch: expected 200, got %d: %s", rec.Code, rec.Body.String())
@@ -262,6 +265,9 @@ func TestMonitorCRUD(t *testing.T) {
 	}
 	if patched["interval_seconds"].(float64) != 30 {
 		t.Fatalf("interval should be preserved, got %v", patched["interval_seconds"])
+	}
+	if patched["timeout_ms"].(float64) != 5000 {
+		t.Fatalf("expected timeout 5000, got %v", patched["timeout_ms"])
 	}
 	if patched["slug"] != slug {
 		t.Fatalf("slug must be immutable, got %v", patched["slug"])
@@ -308,6 +314,8 @@ func TestMonitorValidation(t *testing.T) {
 		{"relative url", map[string]any{"name": "API", "url": "/health"}},
 		{"interval too small", map[string]any{"name": "API", "url": "https://example.com", "interval_seconds": 10}},
 		{"interval too large", map[string]any{"name": "API", "url": "https://example.com", "interval_seconds": 90000}},
+		{"timeout too small", map[string]any{"name": "API", "url": "https://example.com", "timeout_ms": 100}},
+		{"timeout too large", map[string]any{"name": "API", "url": "https://example.com", "timeout_ms": 60000}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

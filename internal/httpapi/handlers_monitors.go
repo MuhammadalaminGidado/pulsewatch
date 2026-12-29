@@ -20,6 +20,7 @@ type createMonitorRequest struct {
 	Name            string `json:"name"`
 	URL             string `json:"url"`
 	IntervalSeconds *int   `json:"interval_seconds"`
+	TimeoutMs       *int   `json:"timeout_ms"`
 	IsActive        *bool  `json:"is_active"`
 }
 
@@ -27,6 +28,7 @@ type updateMonitorRequest struct {
 	Name            *string `json:"name"`
 	URL             *string `json:"url"`
 	IntervalSeconds *int    `json:"interval_seconds"`
+	TimeoutMs       *int    `json:"timeout_ms"`
 	IsActive        *bool   `json:"is_active"`
 }
 
@@ -56,6 +58,13 @@ func validateMonitorURL(raw string) (string, error) {
 func validateInterval(seconds int) error {
 	if seconds < monitors.MinIntervalSeconds || seconds > monitors.MaxIntervalSeconds {
 		return fmt.Errorf("interval_seconds must be between %d and %d", monitors.MinIntervalSeconds, monitors.MaxIntervalSeconds)
+	}
+	return nil
+}
+
+func validateTimeout(ms int) error {
+	if ms < monitors.MinTimeoutMs || ms > monitors.MaxTimeoutMs {
+		return fmt.Errorf("timeout_ms must be between %d and %d", monitors.MinTimeoutMs, monitors.MaxTimeoutMs)
 	}
 	return nil
 }
@@ -92,6 +101,7 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 		Name:            name,
 		URL:             rawURL,
 		IntervalSeconds: monitors.DefaultIntervalSeconds,
+		TimeoutMs:       monitors.DefaultTimeoutMs,
 		IsActive:        true,
 	}
 	if req.IntervalSeconds != nil {
@@ -100,6 +110,13 @@ func (s *Server) handleCreateMonitor(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		params.IntervalSeconds = *req.IntervalSeconds
+	}
+	if req.TimeoutMs != nil {
+		if err := validateTimeout(*req.TimeoutMs); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		params.TimeoutMs = *req.TimeoutMs
 	}
 	if req.IsActive != nil {
 		params.IsActive = *req.IsActive
@@ -145,7 +162,7 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Name == nil && req.URL == nil && req.IntervalSeconds == nil && req.IsActive == nil {
+	if req.Name == nil && req.URL == nil && req.IntervalSeconds == nil && req.TimeoutMs == nil && req.IsActive == nil {
 		writeError(w, http.StatusBadRequest, "at least one field is required")
 		return
 	}
@@ -173,6 +190,13 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		params.IntervalSeconds = req.IntervalSeconds
+	}
+	if req.TimeoutMs != nil {
+		if err := validateTimeout(*req.TimeoutMs); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		params.TimeoutMs = req.TimeoutMs
 	}
 	params.IsActive = req.IsActive
 

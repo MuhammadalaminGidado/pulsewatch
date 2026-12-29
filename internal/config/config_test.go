@@ -6,7 +6,7 @@ import (
 )
 
 func TestLoadDefaults(t *testing.T) {
-	for _, key := range []string{"DATABASE_URL", "PORT", "APP_ENV", "SESSION_SECRET", "SESSION_TTL", "ALLOWED_ORIGINS"} {
+	for _, key := range []string{"DATABASE_URL", "PORT", "APP_ENV", "SESSION_SECRET", "SESSION_TTL", "ALLOWED_ORIGINS", "WORKER_CONCURRENCY"} {
 		t.Setenv(key, "")
 	}
 
@@ -30,6 +30,9 @@ func TestLoadDefaults(t *testing.T) {
 	if len(cfg.AllowedOrigins) != 1 || cfg.AllowedOrigins[0] != "http://localhost:3000" {
 		t.Fatalf("unexpected allowed origins: %v", cfg.AllowedOrigins)
 	}
+	if cfg.WorkerCount != 10 {
+		t.Fatalf("expected default worker count 10, got %d", cfg.WorkerCount)
+	}
 }
 
 func TestLoadFromEnv(t *testing.T) {
@@ -39,6 +42,7 @@ func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("SESSION_SECRET", "super-secret")
 	t.Setenv("SESSION_TTL", "24h")
 	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com, https://admin.example.com")
+	t.Setenv("WORKER_CONCURRENCY", "4")
 
 	cfg := Load()
 
@@ -59,6 +63,20 @@ func TestLoadFromEnv(t *testing.T) {
 	}
 	if len(cfg.AllowedOrigins) != 2 || cfg.AllowedOrigins[0] != "https://app.example.com" {
 		t.Fatalf("unexpected allowed origins: %v", cfg.AllowedOrigins)
+	}
+	if cfg.WorkerCount != 4 {
+		t.Fatalf("expected worker count 4, got %d", cfg.WorkerCount)
+	}
+}
+
+func TestWorkerConcurrencyOutOfRangeFallsBack(t *testing.T) {
+	t.Setenv("WORKER_CONCURRENCY", "0")
+	if cfg := Load(); cfg.WorkerCount != 10 {
+		t.Fatalf("expected fallback worker count 10, got %d", cfg.WorkerCount)
+	}
+	t.Setenv("WORKER_CONCURRENCY", "1000")
+	if cfg := Load(); cfg.WorkerCount != 10 {
+		t.Fatalf("expected fallback worker count 10, got %d", cfg.WorkerCount)
 	}
 }
 

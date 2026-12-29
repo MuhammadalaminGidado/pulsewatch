@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,6 +22,8 @@ type Config struct {
 	// AllowedOrigins are cross-origin browser origins allowed to make
 	// mutating requests (the Next.js dev server by default).
 	AllowedOrigins []string
+	// WorkerCount is the maximum number of concurrent HTTP probes.
+	WorkerCount int
 }
 
 // Load reads configuration from environment variables, applying development
@@ -33,6 +36,7 @@ func Load() Config {
 		SessionSecret:  getenv("SESSION_SECRET", "dev-secret-change-me"),
 		SessionTTL:     parseDuration("SESSION_TTL", 7*24*time.Hour),
 		AllowedOrigins: splitList(getenv("ALLOWED_ORIGINS", "http://localhost:3000")),
+		WorkerCount:    parseIntInRange("WORKER_CONCURRENCY", 10, 1, 100),
 	}
 }
 
@@ -53,6 +57,18 @@ func parseDuration(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return d
+}
+
+func parseIntInRange(key string, fallback, min, max int) int {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < min || n > max {
+		return fallback
+	}
+	return n
 }
 
 func splitList(v string) []string {
