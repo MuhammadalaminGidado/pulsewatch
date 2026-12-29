@@ -21,7 +21,7 @@ func defaultTestConfig() config.Config {
 		Env:            "development",
 		SessionSecret:  "integration-test-secret",
 		SessionTTL:     time.Hour,
-		AllowedOrigins: []string{"http://localhost:3000"},
+		AllowedOrigins: []string{"http://localhost:3001"},
 		PublicCacheTTL: time.Minute,
 	}
 }
@@ -403,7 +403,7 @@ func TestOriginGuard(t *testing.T) {
 	// Allowed origin passes.
 	rec = doJSON(t, h, http.MethodPost, "/api/auth/register",
 		authRequest{Email: "origin@example.com", Password: "password123"}, nil,
-		map[string]string{"Origin": "http://localhost:3000"})
+		map[string]string{"Origin": "http://localhost:3001"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("allowed origin: expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}

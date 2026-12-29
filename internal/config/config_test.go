@@ -27,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.SessionTTL != 7*24*time.Hour {
 		t.Fatalf("expected 7 day session TTL, got %v", cfg.SessionTTL)
 	}
-	if len(cfg.AllowedOrigins) != 1 || cfg.AllowedOrigins[0] != "http://localhost:3000" {
+	if len(cfg.AllowedOrigins) != 1 || cfg.AllowedOrigins[0] != "http://localhost:3001" {
 		t.Fatalf("unexpected allowed origins: %v", cfg.AllowedOrigins)
 	}
 	if cfg.WorkerCount != 10 {
