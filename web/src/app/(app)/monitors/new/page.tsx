@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ArrowLeftIcon } from "@/components/icons";
 import { MonitorForm } from "@/components/monitor-form";
 
 export const metadata: Metadata = { title: "New monitor" };
@@ -10,9 +11,10 @@ export default function NewMonitorPage() {
     <div className="mx-auto max-w-2xl">
       <Link
         href="/"
-        className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition hover:text-zinc-900"
+        className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-zinc-500 transition hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
       >
-        <span aria-hidden="true">←</span> All monitors
+        <ArrowLeftIcon className="size-3.5" />
+        All monitors
       </Link>
       <h1 className="mt-3 text-2xl font-semibold tracking-tight text-zinc-950">
         New monitor

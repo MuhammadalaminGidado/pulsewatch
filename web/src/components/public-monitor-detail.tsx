@@ -1,3 +1,4 @@
+import { CodeIcon } from "@/components/icons";
 import { IncidentList, type IncidentEntry } from "@/components/incident-list";
 import { StatusBadge, StatusDot } from "@/components/status-badge";
 import { UptimeStrip } from "@/components/uptime-strip";
@@ -15,7 +16,7 @@ import { cardClass } from "@/lib/ui";
 function StatTile({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl bg-zinc-50 px-4 py-3 ring-1 ring-zinc-100">
-      <dt className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+      <dt className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
         {label}
       </dt>
       <dd className="mt-1 text-base font-semibold tabular-nums text-zinc-900">
@@ -42,7 +43,7 @@ export function PublicMonitorDetail({
   return (
     <div className="space-y-8">
       <section className={`${cardClass} px-6 py-7 sm:px-8`}>
-        <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+        <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
           Monitor
         </p>
         <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
@@ -54,7 +55,7 @@ export function PublicMonitorDetail({
               href={snapshot.url}
               target="_blank"
               rel="noreferrer"
-              className="mt-1 inline-block max-w-full truncate text-sm text-zinc-500 underline-offset-4 transition hover:text-zinc-800 hover:underline"
+              className="mt-1 inline-block max-w-full truncate rounded-sm text-sm text-zinc-500 underline-offset-4 transition hover:text-zinc-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
             >
               {snapshot.url}
             </a>
@@ -89,7 +90,7 @@ export function PublicMonitorDetail({
         </dl>
 
         <div className="mt-6">
-          <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+          <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
             Recent checks
           </h2>
           <UptimeStrip checks={snapshot.checks ?? []} />
@@ -125,9 +126,10 @@ export function PublicMonitorDetail({
             href={`/api/public/monitors/${snapshot.slug}`}
             target="_blank"
             rel="noreferrer"
-            className="font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline"
+            className="inline-flex items-center gap-1 rounded-sm font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
           >
-            JSON snapshot ↗
+            <CodeIcon className="size-3.5" />
+            JSON snapshot
           </a>
         </div>
       </section>
@@ -140,7 +142,7 @@ export function PublicMonitorDetail({
           >
             Incidents
           </h2>
-          <span className="text-xs tabular-nums text-zinc-400">
+          <span className="text-xs tabular-nums text-zinc-500">
             {entries.length}
           </span>
         </div>

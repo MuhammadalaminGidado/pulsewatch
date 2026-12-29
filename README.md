@@ -28,7 +28,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000, create an account, and add your first monitor.
+Open "<http://localhost:3000>", create an account, and add your first monitor.
 
 To load demo data instead (one account, four monitors, seven days of check
 history with past incidents):
@@ -66,7 +66,7 @@ All API variables have development defaults; set them explicitly in
 production. `.env.example` lists every key.
 
 | Variable | Default | Description |
-|---|---|---|
+| --- | --- | --- |
 | `DATABASE_URL` | `postgres://…:5433/pulsewatch` | PostgreSQL connection string |
 | `PORT` | `8080` | API listen port |
 | `APP_ENV` | `development` | `development` or `production` |
@@ -103,7 +103,7 @@ web/                  Next.js dashboard
 ## API
 
 | Method | Path | Auth | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | GET | `/healthz` | no | Liveness + database ping |
 | POST | `/api/auth/register` | no | Create account and start a session cookie |
 | POST | `/api/auth/login` | no | Sign in and set the session cookie |
@@ -128,7 +128,7 @@ web/                  Next.js dashboard
 Public snapshots are also rendered as shareable HTML pages:
 
 | Path | Description |
-|---|---|
+| --- | --- |
 | `/m/{slug}` | Public per-monitor page: live status, uptime strip, incident history |
 | `/status/{slug}` | Public aggregate status page for a status page's monitors |
 

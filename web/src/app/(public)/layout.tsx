@@ -7,6 +7,12 @@ export default function PublicLayout({
 }) {
   return (
     <div className="flex min-h-dvh flex-col">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+      >
+        Skip to content
+      </a>
       <header className="border-b border-zinc-200/80 bg-white/80">
         <div className="mx-auto flex h-14 w-full max-w-4xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2">
@@ -20,11 +26,15 @@ export default function PublicLayout({
           </span>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 sm:px-6">
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-4xl flex-1 px-4 py-10 focus:outline-none sm:px-6"
+      >
         {children}
       </main>
       <footer className="border-t border-zinc-200/80 py-6">
-        <p className="text-center text-xs text-zinc-400">
+        <p className="text-center text-xs text-zinc-500">
           Powered by PulseWatch · Uptime monitoring with public status pages
         </p>
       </footer>

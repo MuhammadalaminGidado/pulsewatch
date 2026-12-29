@@ -14,9 +14,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { monitorSlug } = await params;
   try {
     const snapshot = await getPublicMonitor(monitorSlug);
+    const description = `Live status, uptime, and incident history for ${snapshot.name}.`;
     return {
       title: snapshot.name,
-      description: `Live status, uptime, and incident history for ${snapshot.name}.`,
+      description,
+      openGraph: {
+        title: `${snapshot.name} · PulseWatch`,
+        description,
+        type: "website",
+      },
     };
   } catch {
     return { title: "Monitor status" };

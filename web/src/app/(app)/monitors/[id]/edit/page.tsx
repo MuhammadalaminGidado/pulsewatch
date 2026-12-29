@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { ArrowLeftIcon } from "@/components/icons";
 import { MonitorForm } from "@/components/monitor-form";
 import { ApiError, apiFetch, rethrowAuth } from "@/lib/api";
 import type { Monitor } from "@/lib/types";
@@ -29,9 +30,10 @@ export default async function EditMonitorPage({
     <div className="mx-auto max-w-2xl">
       <Link
         href={`/monitors/${monitor.id}`}
-        className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition hover:text-zinc-900"
+        className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-zinc-500 transition hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
       >
-        <span aria-hidden="true">←</span> {monitor.name}
+        <ArrowLeftIcon className="size-3.5" />
+        {monitor.name}
       </Link>
       <h1 className="mt-3 text-2xl font-semibold tracking-tight text-zinc-950">
         Edit monitor

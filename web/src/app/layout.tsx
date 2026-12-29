@@ -9,6 +9,13 @@ export const metadata: Metadata = {
   },
   description:
     "Uptime and latency monitoring with incident timelines and clean public status pages.",
+  openGraph: {
+    title: "PulseWatch",
+    description:
+      "Uptime and latency monitoring with incident timelines and clean public status pages.",
+    siteName: "PulseWatch",
+    type: "website",
+  },
 };
 
 export default function RootLayout({

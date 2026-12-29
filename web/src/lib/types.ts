@@ -32,6 +32,14 @@ export type Summary = {
   windows: Record<string, WindowStats>;
 };
 
+/** One dashboard card from GET /api/monitors/overview. */
+export type OverviewItem = {
+  monitor: Monitor;
+  summary_24h: WindowStats;
+  latest_check: Check | null;
+  open_incident: Incident | null;
+};
+
 export type Check = {
   id: number;
   monitor_id: string;

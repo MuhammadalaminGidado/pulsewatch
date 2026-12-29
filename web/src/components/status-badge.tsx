@@ -12,7 +12,7 @@ export function StatusDot({
     <span className="relative flex size-2 shrink-0">
       {pulse ? (
         <span
-          className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 ${meta.dot}`}
+          className={`absolute inline-flex size-full rounded-full opacity-60 motion-safe:animate-ping ${meta.dot}`}
         />
       ) : null}
       <span className={`relative inline-flex size-2 rounded-full ${meta.dot}`} />

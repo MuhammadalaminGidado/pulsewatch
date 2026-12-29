@@ -17,6 +17,17 @@ import {
   selectClass,
 } from "@/lib/ui";
 
+import {
+  CheckIcon,
+  CodeIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  PencilIcon,
+  PlusIcon,
+  TrashIcon,
+  XIcon,
+} from "./icons";
+
 export function StatusPagesManager({
   initialPages,
   monitors,
@@ -35,6 +46,8 @@ export function StatusPagesManager({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [addSelection, setAddSelection] = useState<Record<string, string>>({});
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const monitorsById = useMemo(
     () => new Map(monitors.map((monitor) => [monitor.id, monitor])),
@@ -95,19 +108,30 @@ export function StatusPagesManager({
   }
 
   async function handleDelete(page: StatusPage) {
-    const confirmed = window.confirm(
-      `Delete “${page.name}”? Its public status page will stop working immediately.`,
-    );
-    if (!confirmed) return;
     setActionError(null);
     setBusy(`delete:${page.id}`);
     try {
       await apiRequest<void>(`/api/status-pages/${page.id}`, { method: "DELETE" });
       setPages((current) => current.filter((item) => item.id !== page.id));
+      setConfirmingDeleteId(null);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not delete the status page.");
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function copyPageLink(page: StatusPage) {
+    try {
+      await navigator.clipboard.writeText(
+        `${window.location.origin}/status/${page.slug}`,
+      );
+      setCopiedId(page.id);
+      window.setTimeout(() => {
+        setCopiedId((current) => (current === page.id ? null : current));
+      }, 2000);
+    } catch {
+      setActionError("Could not copy the public link. Copy it from the address bar instead.");
     }
   }
 
@@ -172,7 +196,7 @@ export function StatusPagesManager({
             You have no monitors yet.{" "}
             <Link
               href="/monitors/new"
-              className="font-medium text-zinc-900 underline-offset-4 hover:underline"
+              className="rounded-sm font-medium text-zinc-900 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
             >
               Create a monitor
             </Link>{" "}
@@ -214,7 +238,7 @@ export function StatusPagesManager({
                   return (
                     <label
                       key={monitor.id}
-                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                      className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition focus-within:ring-2 focus-within:ring-emerald-500/30 ${
                         checked
                           ? "border-emerald-500 bg-emerald-50/60"
                           : "border-zinc-200 hover:border-zinc-300"
@@ -242,6 +266,7 @@ export function StatusPagesManager({
 
             <div className="flex justify-end">
               <button type="submit" disabled={creating} className={primaryButtonClass}>
+                <PlusIcon />
                 {creating ? "Creating…" : "Create status page"}
               </button>
             </div>
@@ -253,7 +278,7 @@ export function StatusPagesManager({
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold text-zinc-900">
             Your pages
-            <span className="ml-2 text-xs font-normal tabular-nums text-zinc-400">
+            <span className="ml-2 text-xs font-normal tabular-nums text-zinc-500">
               {pages.length}
             </span>
           </h2>
@@ -282,7 +307,9 @@ export function StatusPagesManager({
                 (monitor) => !page.monitor_ids.includes(monitor.id),
               );
               const isRenaming = renamingId === page.id;
+              const isConfirmingDelete = confirmingDeleteId === page.id;
               const selection = addSelection[page.id] ?? "";
+              const copied = copiedId === page.id;
               return (
                 <article key={page.id} className={`${cardClass} overflow-hidden`}>
                   <div className="flex flex-col gap-3 border-b border-zinc-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -341,7 +368,34 @@ export function StatusPagesManager({
                       )}
                     </div>
 
-                    {isRenaming ? null : (
+                    {isRenaming ? null : isConfirmingDelete ? (
+                      <div
+                        role="group"
+                        aria-label="Confirm status page deletion"
+                        className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl bg-rose-50 p-2 ring-1 ring-rose-200"
+                      >
+                        <span className="px-1.5 text-xs font-medium text-rose-800">
+                          Delete “{page.name}”?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(page)}
+                          disabled={busy === `delete:${page.id}`}
+                          className={dangerButtonClass}
+                        >
+                          <TrashIcon />
+                          {busy === `delete:${page.id}` ? "Deleting…" : "Delete"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingDeleteId(null)}
+                          disabled={busy === `delete:${page.id}`}
+                          className={secondaryButtonClass}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <Link
                           href={`/status/${page.slug}`}
@@ -349,15 +403,33 @@ export function StatusPagesManager({
                           rel="noreferrer"
                           className={secondaryButtonClass}
                         >
-                          View page ↗
+                          View page
+                          <ExternalLinkIcon />
                         </Link>
+                        <button
+                          type="button"
+                          onClick={() => copyPageLink(page)}
+                          aria-label={
+                            copied
+                              ? `Public link for ${page.name} copied`
+                              : `Copy public link for ${page.name}`
+                          }
+                          className="inline-flex size-9 items-center justify-center rounded-lg bg-white text-zinc-600 shadow-xs ring-1 ring-zinc-300 transition hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                        >
+                          {copied ? (
+                            <CheckIcon className="size-4 text-emerald-600" />
+                          ) : (
+                            <CopyIcon className="size-4" />
+                          )}
+                        </button>
                         <a
                           href={`/api/public/status/${page.slug}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="rounded-md px-2 py-1 text-xs font-medium text-zinc-500 underline-offset-4 transition hover:text-zinc-900 hover:underline"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
                           title="Public JSON snapshot"
                         >
+                          <CodeIcon className="size-3.5" />
                           JSON
                         </a>
                         <button
@@ -368,22 +440,24 @@ export function StatusPagesManager({
                           }}
                           className={secondaryButtonClass}
                         >
+                          <PencilIcon />
                           Rename
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDelete(page)}
+                          onClick={() => setConfirmingDeleteId(page.id)}
                           disabled={busy === `delete:${page.id}`}
                           className={dangerButtonClass}
                         >
-                          {busy === `delete:${page.id}` ? "Deleting…" : "Delete"}
+                          <TrashIcon />
+                          Delete
                         </button>
                       </div>
                     )}
                   </div>
 
                   <div className="px-5 py-4">
-                    <h4 className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                    <h4 className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
                       Monitors on this page
                     </h4>
                     {members.length === 0 ? (
@@ -407,8 +481,9 @@ export function StatusPagesManager({
                               type="button"
                               onClick={() => handleRemoveMonitor(page.id, monitor.id)}
                               disabled={busy === `remove:${page.id}:${monitor.id}`}
-                              className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-zinc-500 transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-500 transition hover:bg-rose-50 hover:text-rose-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 disabled:opacity-50"
                             >
+                              <XIcon className="size-3.5" />
                               {busy === `remove:${page.id}:${monitor.id}` ? "Removing…" : "Remove"}
                             </button>
                           </li>
@@ -446,6 +521,7 @@ export function StatusPagesManager({
                             disabled={!selection || busy === `add:${page.id}`}
                             className={secondaryButtonClass}
                           >
+                            <PlusIcon />
                             {busy === `add:${page.id}` ? "Adding…" : "Add monitor"}
                           </button>
                         </div>

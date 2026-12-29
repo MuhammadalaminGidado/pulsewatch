@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 
 /**
  * Re-renders the surrounding Server Component tree on an interval so public
- * status pages pick up fresh snapshots without a full reload. Refreshes are
- * skipped while the tab is hidden and run immediately when it becomes visible.
+ * status pages and dashboard views pick up fresh snapshots without a full
+ * reload. Refreshes are skipped while the tab is hidden and run immediately
+ * when it becomes visible.
  */
 export function AutoRefresh({ intervalMs = 30000 }: { intervalMs?: number }) {
   const router = useRouter();

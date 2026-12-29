@@ -1,6 +1,8 @@
 import { formatDateTime, formatDuration } from "@/lib/format";
 import type { Incident } from "@/lib/types";
 
+import { AlertTriangleIcon, CheckCircleIcon } from "./icons";
+
 export type IncidentEntry = {
   incident: Incident;
   monitorName?: string;
@@ -27,11 +29,11 @@ export function IncidentList({ entries }: { entries: IncidentEntry[] }) {
                   open ? "text-rose-700" : "text-zinc-600"
                 }`}
               >
-                <span
-                  className={`size-1.5 rounded-full ${
-                    open ? "animate-pulse bg-rose-500" : "bg-emerald-500"
-                  }`}
-                />
+                {open ? (
+                  <AlertTriangleIcon className="size-3.5 motion-safe:animate-pulse" />
+                ) : (
+                  <CheckCircleIcon className="size-3.5 text-emerald-600" />
+                )}
                 {open ? "Ongoing" : "Resolved"}
               </span>
               {monitorName ? (
@@ -39,7 +41,7 @@ export function IncidentList({ entries }: { entries: IncidentEntry[] }) {
                   · {monitorName}
                 </span>
               ) : null}
-              <span className="ml-auto text-xs tabular-nums text-zinc-400">
+              <span className="ml-auto text-xs tabular-nums text-zinc-500">
                 {formatDateTime(incident.started_at)}
                 {incident.resolved_at
                   ? ` · lasted ${formatDuration(incident.started_at, incident.resolved_at)}`

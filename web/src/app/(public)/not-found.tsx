@@ -5,7 +5,7 @@ import { primaryButtonClass } from "@/lib/ui";
 export default function PublicNotFound() {
   return (
     <div className="mx-auto max-w-md rounded-2xl bg-white p-8 text-center shadow-sm ring-1 ring-zinc-200/80">
-      <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+      <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
         404
       </p>
       <h1 className="mt-2 text-lg font-semibold tracking-tight text-zinc-950">

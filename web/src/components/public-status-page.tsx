@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { AlertTriangleIcon, CodeIcon } from "@/components/icons";
 import { IncidentList, type IncidentEntry } from "@/components/incident-list";
 import { StatusBadge, StatusDot } from "@/components/status-badge";
 import { UptimeStrip } from "@/components/uptime-strip";
@@ -81,9 +82,12 @@ function MonitorRow({ monitor }: { monitor: PublicMonitorSnapshot }) {
       </dl>
 
       {openIncident ? (
-        <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-rose-100">
-          <span className="font-semibold">Ongoing incident:</span>{" "}
-          {openIncident.summary}
+        <p className="mt-3 flex items-start gap-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800 ring-1 ring-rose-100">
+          <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-rose-600" />
+          <span>
+            <span className="font-semibold">Ongoing incident:</span>{" "}
+            {openIncident.summary}
+          </span>
         </p>
       ) : null}
     </article>
@@ -121,7 +125,7 @@ export function PublicStatusPageView({
       <section className={`${cardClass} overflow-hidden`}>
         <div className={`h-1.5 ${OVERALL_ACCENT[overall]}`} />
         <div className="px-6 py-7 sm:px-8">
-          <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+          <p className="text-xs font-medium uppercase tracking-wider text-zinc-500">
             Status page
           </p>
           <div className="mt-1 flex flex-wrap items-start justify-between gap-3">
@@ -157,9 +161,10 @@ export function PublicStatusPageView({
               href={`/api/public/status/${snapshot.slug}`}
               target="_blank"
               rel="noreferrer"
-              className="font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline"
+              className="inline-flex items-center gap-1 rounded-sm font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
             >
-              JSON snapshot ↗
+              <CodeIcon className="size-3.5" />
+              JSON snapshot
             </a>
           </div>
         </div>

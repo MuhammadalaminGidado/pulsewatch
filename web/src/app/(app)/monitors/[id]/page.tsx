@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
+import { AutoRefresh } from "@/components/auto-refresh";
 import { MonitorDetail } from "@/components/monitor-detail";
 import { ApiError, apiFetch, rethrowAuth } from "@/lib/api";
 import type {
@@ -46,12 +47,15 @@ export default async function MonitorPage({
   }
 
   return (
-    <MonitorDetail
-      monitor={monitor}
-      summary={summary}
-      initialSeries={initialSeries}
-      checks={checks ?? []}
-      incidents={incidents ?? []}
-    />
+    <>
+      <MonitorDetail
+        monitor={monitor}
+        summary={summary}
+        initialSeries={initialSeries}
+        checks={checks ?? []}
+        incidents={incidents ?? []}
+      />
+      <AutoRefresh />
+    </>
   );
 }

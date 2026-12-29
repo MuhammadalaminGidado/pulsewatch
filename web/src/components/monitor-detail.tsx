@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -40,6 +40,18 @@ import {
   secondaryButtonClass,
 } from "@/lib/ui";
 
+import {
+  AlertTriangleIcon,
+  ArrowLeftIcon,
+  CheckIcon,
+  CodeIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
+  TrashIcon,
+} from "./icons";
 import { StatusBadge, StatusDot } from "./status-badge";
 
 type ChartPoint = {
@@ -78,19 +90,19 @@ function ChartTooltip({
       <p className="font-medium text-white">{point.fullLabel}</p>
       <dl className="mt-2 space-y-1 tabular-nums">
         <div className="flex justify-between gap-8">
-          <dt className="text-zinc-400">Avg</dt>
+          <dt className="text-zinc-300">Avg</dt>
           <dd>{formatMs(point.avg)}</dd>
         </div>
         <div className="flex justify-between gap-8">
-          <dt className="text-zinc-400">P95</dt>
+          <dt className="text-zinc-300">P95</dt>
           <dd>{formatMs(point.p95)}</dd>
         </div>
         <div className="flex justify-between gap-8">
-          <dt className="text-zinc-400">Uptime</dt>
+          <dt className="text-zinc-300">Uptime</dt>
           <dd>{formatUptime(point.uptime)}</dd>
         </div>
         <div className="flex justify-between gap-8">
-          <dt className="text-zinc-400">Checks</dt>
+          <dt className="text-zinc-300">Checks</dt>
           <dd>{point.checks}</dd>
         </div>
       </dl>
@@ -113,6 +125,7 @@ export function MonitorDetail({
 }) {
   const router = useRouter();
   const [windowKey, setWindowKey] = useState<WindowKey>("24h");
+  const [displayedWindow, setDisplayedWindow] = useState<WindowKey>("24h");
   const [seriesByWindow, setSeriesByWindow] = useState<
     Partial<Record<WindowKey, SeriesResponse>>
   >({ "24h": initialSeries });
@@ -120,6 +133,9 @@ export function MonitorDetail({
   const [chartError, setChartError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<"toggle" | "delete" | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const requestWindow = useRef<WindowKey | null>(null);
 
   const latest = checks.length > 0 ? checks[0] : null;
   const openIncident = incidents.find((incident) => incident.resolved_at === null) ?? null;
@@ -131,14 +147,15 @@ export function MonitorDetail({
     p50_response_ms: 0,
     p95_response_ms: 0,
   };
-  const series = seriesByWindow[windowKey];
+  const series = seriesByWindow[displayedWindow];
+  const chartLoading = loadingWindow !== null;
 
   const chartData = useMemo<ChartPoint[]>(() => {
     return (series?.buckets ?? []).map((bucket) => {
       const noSuccessfulChecks =
         bucket.checks > 0 && bucket.avg_response_ms === 0 && bucket.p95_response_ms === 0;
       return {
-        label: formatBucketTick(bucket.bucket_start, windowKey),
+        label: formatBucketTick(bucket.bucket_start, displayedWindow),
         fullLabel: formatBucketTooltip(bucket.bucket_start),
         avg: noSuccessfulChecks ? null : Math.round(bucket.avg_response_ms * 10) / 10,
         p95: noSuccessfulChecks ? null : Math.round(bucket.p95_response_ms * 10) / 10,
@@ -146,22 +163,45 @@ export function MonitorDetail({
         checks: bucket.checks,
       };
     });
-  }, [series, windowKey]);
+  }, [series, displayedWindow]);
 
   async function selectWindow(next: WindowKey) {
     setWindowKey(next);
     setChartError(null);
-    if (seriesByWindow[next]) return;
+    if (seriesByWindow[next]) {
+      requestWindow.current = null;
+      setLoadingWindow(null);
+      setDisplayedWindow(next);
+      return;
+    }
+    requestWindow.current = next;
     setLoadingWindow(next);
     try {
       const data = await apiRequest<SeriesResponse>(
         `/api/monitors/${monitor.id}/series?window=${next}`,
       );
       setSeriesByWindow((prev) => ({ ...prev, [next]: data }));
+      if (requestWindow.current === next) {
+        setDisplayedWindow(next);
+      }
     } catch (err) {
-      setChartError(err instanceof Error ? err.message : "Could not load series.");
+      if (requestWindow.current === next) {
+        setChartError(err instanceof Error ? err.message : "Could not load series.");
+      }
     } finally {
-      setLoadingWindow((current) => (current === next ? null : current));
+      if (requestWindow.current === next) {
+        setLoadingWindow(null);
+      }
+    }
+  }
+
+  async function copyPublicLink() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/m/${monitor.slug}`);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setActionError("Could not copy the public link. Copy it from the address bar instead.");
     }
   }
 
@@ -182,10 +222,6 @@ export function MonitorDetail({
   }
 
   async function deleteMonitor() {
-    const confirmed = window.confirm(
-      `Delete “${monitor.name}”? Its check history, incidents, and status-page membership will be removed.`,
-    );
-    if (!confirmed) return;
     setActionError(null);
     setBusyAction("delete");
     try {
@@ -203,9 +239,10 @@ export function MonitorDetail({
       <div>
         <Link
           href="/"
-          className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition hover:text-zinc-900"
+          className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-zinc-500 transition hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
         >
-          <span aria-hidden="true">←</span> All monitors
+          <ArrowLeftIcon className="size-3.5" />
+          All monitors
         </Link>
 
         <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -221,63 +258,112 @@ export function MonitorDetail({
               href={monitor.url}
               target="_blank"
               rel="noreferrer"
-              className="mt-1.5 block max-w-full truncate text-sm text-zinc-500 transition hover:text-zinc-900 hover:underline"
+              className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-sm text-sm text-zinc-500 transition hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
             >
-              {monitor.url}
+              <span className="truncate">{monitor.url}</span>
+              <ExternalLinkIcon className="size-3.5 shrink-0" />
             </a>
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-zinc-500">
               <span>Checked every {formatInterval(monitor.interval_seconds)}</span>
               <span>Timeout {monitor.timeout_ms / 1000}s</span>
               <span>
                 Last check {latest ? formatDateTime(latest.checked_at) : "never"}
               </span>
-              <Link
-                href={`/m/${monitor.slug}`}
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline"
-              >
-                Public page ↗
-              </Link>
+              <span className="inline-flex items-center gap-1.5">
+                <Link
+                  href={`/m/${monitor.slug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-sm font-medium text-zinc-600 underline-offset-4 transition hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                >
+                  Public page
+                  <ExternalLinkIcon className="size-3" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={copyPublicLink}
+                  aria-label={copied ? "Public link copied" : "Copy public link"}
+                  className="inline-flex size-6 items-center justify-center rounded-md text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-zinc-900"
+                >
+                  {copied ? (
+                    <CheckIcon className="size-3.5 text-emerald-600" />
+                  ) : (
+                    <CopyIcon className="size-3.5" />
+                  )}
+                </button>
+              </span>
               <a
                 href={`/api/public/monitors/${monitor.slug}`}
                 target="_blank"
                 rel="noreferrer"
-                className="font-medium text-zinc-500 underline-offset-4 transition hover:text-zinc-900 hover:underline"
+                className="inline-flex items-center gap-1 rounded-sm font-medium text-zinc-500 underline-offset-4 transition hover:text-zinc-900 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
               >
+                <CodeIcon className="size-3.5" />
                 JSON
               </a>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={`/monitors/${monitor.id}/edit`}
-              className={secondaryButtonClass}
+          {confirmingDelete ? (
+            <div
+              role="group"
+              aria-label="Confirm monitor deletion"
+              className="flex flex-wrap items-center gap-2 rounded-xl bg-rose-50 p-2 ring-1 ring-rose-200"
             >
-              Edit
-            </Link>
-            <button
-              type="button"
-              onClick={toggleActive}
-              disabled={busyAction !== null}
-              className={secondaryButtonClass}
-            >
-              {busyAction === "toggle"
-                ? "Saving…"
-                : monitor.is_active
-                  ? "Pause"
-                  : "Resume"}
-            </button>
-            <button
-              type="button"
-              onClick={deleteMonitor}
-              disabled={busyAction !== null}
-              className={dangerButtonClass}
-            >
-              {busyAction === "delete" ? "Deleting…" : "Delete"}
-            </button>
-          </div>
+              <span className="px-1.5 text-xs font-medium text-rose-800">
+                Delete “{monitor.name}” and its history?
+              </span>
+              <button
+                type="button"
+                onClick={deleteMonitor}
+                disabled={busyAction !== null}
+                className={dangerButtonClass}
+              >
+                <TrashIcon />
+                {busyAction === "delete" ? "Deleting…" : "Delete"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(false)}
+                disabled={busyAction !== null}
+                className={secondaryButtonClass}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/monitors/${monitor.id}/edit`}
+                className={secondaryButtonClass}
+              >
+                <PencilIcon />
+                Edit
+              </Link>
+              <button
+                type="button"
+                onClick={toggleActive}
+                disabled={busyAction !== null}
+                className={secondaryButtonClass}
+              >
+                {monitor.is_active ? <PauseIcon /> : <PlayIcon />}
+                {busyAction === "toggle"
+                  ? "Saving…"
+                  : monitor.is_active
+                    ? "Pause"
+                    : "Resume"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                disabled={busyAction !== null}
+                className={dangerButtonClass}
+              >
+                <TrashIcon />
+                Delete
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -289,9 +375,10 @@ export function MonitorDetail({
 
       {openIncident ? (
         <div className="flex items-start gap-3 rounded-2xl bg-rose-50 p-4 ring-1 ring-rose-200">
-          <span className="mt-1.5 size-2 shrink-0 animate-pulse rounded-full bg-rose-500" />
+          <AlertTriangleIcon className="mt-0.5 size-5 shrink-0 text-rose-600" />
           <div className="min-w-0">
-            <p className="text-sm font-medium text-rose-900">
+            <p className="flex items-center gap-2 text-sm font-medium text-rose-900">
+              <span className="size-2 shrink-0 rounded-full bg-rose-500 motion-safe:animate-pulse" />
               Ongoing incident
             </p>
             <p className="mt-0.5 text-sm text-rose-800">{openIncident.summary}</p>
@@ -307,8 +394,9 @@ export function MonitorDetail({
       ) : null}
 
       {monitor.is_active ? null : (
-        <div className="rounded-2xl bg-zinc-100 p-4 text-sm text-zinc-600 ring-1 ring-zinc-200">
-          Probing is paused. Resume the monitor to collect new checks.
+        <div className="flex items-start gap-3 rounded-2xl bg-zinc-100 p-4 text-sm text-zinc-600 ring-1 ring-zinc-200">
+          <PauseIcon className="mt-0.5 size-5 shrink-0 text-zinc-500" />
+          <p>Probing is paused. Resume the monitor to collect new checks.</p>
         </div>
       )}
 
@@ -333,10 +421,10 @@ export function MonitorDetail({
                   type="button"
                   onClick={() => selectWindow(key)}
                   aria-pressed={active}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-zinc-900 ${
                     active
                       ? "bg-white text-zinc-900 shadow-xs ring-1 ring-zinc-200"
-                      : "text-zinc-500 hover:text-zinc-900"
+                      : "text-zinc-600 hover:text-zinc-900"
                   }`}
                 >
                   {key}
@@ -348,7 +436,7 @@ export function MonitorDetail({
 
         <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-4">
           <div className="rounded-xl bg-zinc-50 p-4 ring-1 ring-zinc-100">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               Uptime
             </p>
             <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums text-zinc-950">
@@ -359,7 +447,7 @@ export function MonitorDetail({
             </p>
           </div>
           <div className="rounded-xl bg-zinc-50 p-4 ring-1 ring-zinc-100">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               Avg response
             </p>
             <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums text-zinc-950">
@@ -368,7 +456,7 @@ export function MonitorDetail({
             <p className="mt-0.5 text-[11px] text-zinc-500">Successful checks</p>
           </div>
           <div className="rounded-xl bg-zinc-50 p-4 ring-1 ring-zinc-100">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               P95 response
             </p>
             <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums text-zinc-950">
@@ -379,7 +467,7 @@ export function MonitorDetail({
             </p>
           </div>
           <div className="rounded-xl bg-zinc-50 p-4 ring-1 ring-zinc-100">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
               Checks
             </p>
             <p className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums text-zinc-950">
@@ -412,14 +500,16 @@ export function MonitorDetail({
           </div>
 
           {chartError ? (
-            <div className="flex h-72 items-center justify-center rounded-xl bg-zinc-50 text-sm text-rose-700 ring-1 ring-zinc-100">
+            <p role="alert" className={`mb-3 ${errorAlertClass}`}>
               {chartError}
-            </div>
-          ) : !series || loadingWindow === windowKey ? (
+            </p>
+          ) : null}
+
+          {!series ? (
             <div className="flex h-72 items-center justify-center rounded-xl bg-zinc-50 text-sm text-zinc-500 ring-1 ring-zinc-100">
               Loading response time…
             </div>
-          ) : chartData.length === 0 ? (
+          ) : chartData.length === 0 && !chartLoading ? (
             <div className="flex h-72 flex-col items-center justify-center rounded-xl bg-zinc-50 text-center ring-1 ring-zinc-100">
               <p className="text-sm font-medium text-zinc-700">No checks in this window</p>
               <p className="mt-1 text-xs text-zinc-500">
@@ -428,53 +518,70 @@ export function MonitorDetail({
                   : "Probing is paused. Resume the monitor to collect results."}
               </p>
             </div>
+          ) : chartData.length === 0 && chartLoading ? (
+            <div className="flex h-72 items-center justify-center rounded-xl bg-zinc-50 text-sm text-zinc-500 ring-1 ring-zinc-100">
+              Loading {loadingWindow}…
+            </div>
           ) : (
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
-                  <CartesianGrid stroke="#f4f4f5" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    tickLine={false}
-                    axisLine={false}
-                    minTickGap={48}
-                    tick={{ fill: "#a1a1aa", fontSize: 11 }}
-                    dy={8}
-                  />
-                  <YAxis
-                    tickLine={false}
-                    axisLine={false}
-                    width={58}
-                    tick={{ fill: "#a1a1aa", fontSize: 11 }}
-                    tickFormatter={(value: number) => `${Math.round(value)} ms`}
-                  />
-                  <Tooltip
-                    content={<ChartTooltip />}
-                    cursor={{ stroke: "#d4d4d8", strokeWidth: 1 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="p95"
-                    stroke="#a1a1aa"
-                    strokeWidth={1.5}
-                    strokeDasharray="4 4"
-                    dot={false}
-                    activeDot={{ r: 3 }}
-                    connectNulls={false}
-                    isAnimationActive={false}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="avg"
-                    stroke="#059669"
-                    strokeWidth={2}
-                    dot={false}
-                    activeDot={{ r: 4 }}
-                    connectNulls={false}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+            <div className="relative" aria-busy={chartLoading}>
+              {chartLoading ? (
+                <div className="absolute inset-0 z-10 flex items-center justify-center">
+                  <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-zinc-600 shadow-xs ring-1 ring-zinc-200">
+                    Loading {loadingWindow}…
+                  </span>
+                </div>
+              ) : null}
+              <div
+                className={`h-72 w-full transition-opacity duration-200 motion-reduce:transition-none ${
+                  chartLoading ? "pointer-events-none opacity-40" : "opacity-100"
+                }`}
+              >
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
+                    <CartesianGrid stroke="#f4f4f5" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tickLine={false}
+                      axisLine={false}
+                      minTickGap={48}
+                      tick={{ fill: "#71717a", fontSize: 11 }}
+                      dy={8}
+                    />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      width={58}
+                      tick={{ fill: "#71717a", fontSize: 11 }}
+                      tickFormatter={(value: number) => `${Math.round(value)} ms`}
+                    />
+                    <Tooltip
+                      content={<ChartTooltip />}
+                      cursor={{ stroke: "#d4d4d8", strokeWidth: 1 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="p95"
+                      stroke="#a1a1aa"
+                      strokeWidth={1.5}
+                      strokeDasharray="4 4"
+                      dot={false}
+                      activeDot={{ r: 3 }}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="avg"
+                      stroke="#059669"
+                      strokeWidth={2}
+                      dot={false}
+                      activeDot={{ r: 4 }}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           )}
         </div>
@@ -487,7 +594,7 @@ export function MonitorDetail({
               <h2 className="text-sm font-semibold text-zinc-900">Recent checks</h2>
               <p className="mt-0.5 text-xs text-zinc-500">Latest probe results, newest first.</p>
             </div>
-            <span className="text-xs tabular-nums text-zinc-400">
+            <span className="text-xs tabular-nums text-zinc-500">
               Latest {checks.length}
             </span>
           </div>
@@ -504,7 +611,7 @@ export function MonitorDetail({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-zinc-100 text-[11px] uppercase tracking-wider text-zinc-400">
+                  <tr className="border-b border-zinc-100 text-[11px] uppercase tracking-wider text-zinc-500">
                     <th className="px-5 py-2.5 font-medium">Time (UTC)</th>
                     <th className="px-3 py-2.5 font-medium">Result</th>
                     <th className="px-3 py-2.5 font-medium">Code</th>
@@ -550,7 +657,7 @@ export function MonitorDetail({
               <h2 className="text-sm font-semibold text-zinc-900">Incidents</h2>
               <p className="mt-0.5 text-xs text-zinc-500">Downtime timeline, newest first.</p>
             </div>
-            <span className="text-xs tabular-nums text-zinc-400">{incidents.length}</span>
+            <span className="text-xs tabular-nums text-zinc-500">{incidents.length}</span>
           </div>
           {incidents.length === 0 ? (
             <div className="px-5 py-12 text-center">

@@ -18,6 +18,8 @@ import {
   selectClass,
 } from "@/lib/ui";
 
+import { CheckIcon, LinkIcon, PlusIcon } from "./icons";
+
 const intervalOptions: Array<{ value: number; label: string }> = [
   { value: 30, label: "Every 30 seconds" },
   { value: 60, label: "Every minute" },
@@ -136,16 +138,19 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
           <label htmlFor="monitor-url" className={labelClass}>
             URL
           </label>
-          <input
-            id="monitor-url"
-            name="url"
-            type="url"
-            required
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="https://api.example.com/health"
-            className={`mt-1.5 ${inputClass}`}
-          />
+          <div className="relative mt-1.5">
+            <LinkIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-500" />
+            <input
+              id="monitor-url"
+              name="url"
+              type="url"
+              required
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://api.example.com/health"
+              className={`${inputClass} pl-9`}
+            />
+          </div>
           <p className={hintClass}>
             Probes issue a GET request. Any 2xx–3xx response is counted as up.
           </p>
@@ -191,7 +196,7 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
         </div>
 
         {isEdit ? (
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-zinc-50 p-4 ring-1 ring-zinc-100">
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-zinc-50 p-4 ring-1 ring-zinc-100 transition focus-within:ring-2 focus-within:ring-emerald-500/40">
             <input
               type="checkbox"
               checked={isActive}
@@ -216,6 +221,7 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
           Cancel
         </Link>
         <button type="submit" disabled={submitting} className={primaryButtonClass}>
+          {isEdit ? <CheckIcon /> : <PlusIcon />}
           {submitting
             ? "Saving…"
             : isEdit
