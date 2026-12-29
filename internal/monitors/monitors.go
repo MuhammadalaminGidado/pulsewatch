@@ -149,6 +149,11 @@ func (s *Store) Get(ctx context.Context, userID, id uuid.UUID) (Monitor, error) 
 }
 
 // Update applies the non-nil fields to a monitor owned by userID.
+//
+// Changing the URL, interval, or resuming a paused monitor makes it due
+// immediately so the scheduler probes it on the next tick. A URL change also
+// records url_changed_at, which lets the incident state machine resolve an open
+// incident on the first successful check against the new target.
 func (s *Store) Update(ctx context.Context, userID, id uuid.UUID, p UpdateParams) (Monitor, error) {
 	m, err := scanMonitor(s.pool.QueryRow(ctx, `
 		UPDATE monitors SET
@@ -157,6 +162,17 @@ func (s *Store) Update(ctx context.Context, userID, id uuid.UUID, p UpdateParams
 			interval_seconds = COALESCE($5, interval_seconds),
 			timeout_ms       = COALESCE($6, timeout_ms),
 			is_active        = COALESCE($7, is_active),
+			url_changed_at   = CASE
+				WHEN $4::text IS NOT NULL AND $4::text IS DISTINCT FROM url THEN now()
+				ELSE url_changed_at
+			END,
+			next_check_at    = CASE
+				WHEN $4::text IS NOT NULL
+					OR $5::int IS NOT NULL
+					OR ($7::boolean IS TRUE AND NOT is_active)
+				THEN now()
+				ELSE next_check_at
+			END,
 			updated_at       = now()
 		WHERE id = $1 AND user_id = $2
 		RETURNING `+selectColumns,

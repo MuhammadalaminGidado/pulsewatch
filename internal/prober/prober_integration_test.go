@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"errors"
+
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/testutil"
@@ -130,6 +133,114 @@ func TestSchedulerDispatchesDueMonitorOnce(t *testing.T) {
 		_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM check_logs WHERE monitor_id = $1`, monitorID).Scan(&n)
 		return n == 2
 	})
+}
+
+func TestSchedulerTriggerRunsManualCheck(t *testing.T) {
+	pool := testutil.OpenDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	// Not due for an hour: only the manual trigger can run it now.
+	monitorID := seedUserAndMonitor(t, pool, srv.URL, 60, 1000, time.Now().Add(time.Hour))
+
+	store := NewStore(pool)
+	var sawManual atomic.Bool
+	store.AfterCheck = func(_ context.Context, _ pgx.Tx, res CheckResult) error {
+		if res.Manual {
+			sawManual.Store(true)
+		}
+		return nil
+	}
+
+	var sched *Scheduler
+	workers := NewPool(2, NewChecker(), store, quietLogger(), func(id uuid.UUID) { sched.Release(id) })
+	sched = NewScheduler(store, workers, quietLogger())
+	workers.Start(ctx)
+	defer func() {
+		cancel()
+		workers.Wait()
+	}()
+
+	if err := sched.Trigger(ctx, monitorID); err != nil {
+		t.Fatalf("trigger: %v", err)
+	}
+	waitFor(t, 3*time.Second, func() bool {
+		var n int
+		_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM check_logs WHERE monitor_id = $1`, monitorID).Scan(&n)
+		return n == 1
+	})
+	waitFor(t, time.Second, func() bool { return sched.InFlight() == 0 })
+
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("expected 1 manual probe, got %d", got)
+	}
+	if !sawManual.Load() {
+		t.Fatal("expected manual flag to reach AfterCheck")
+	}
+
+	// Paused or unknown monitors cannot be triggered.
+	if _, err := pool.Exec(context.Background(), `UPDATE monitors SET is_active = false WHERE id = $1`, monitorID); err != nil {
+		t.Fatal(err)
+	}
+	if err := sched.Trigger(ctx, monitorID); !errors.Is(err, ErrMonitorNotFound) {
+		t.Fatalf("paused monitor trigger: expected ErrMonitorNotFound, got %v", err)
+	}
+	if err := sched.Trigger(ctx, uuid.New()); !errors.Is(err, ErrMonitorNotFound) {
+		t.Fatalf("unknown monitor trigger: expected ErrMonitorNotFound, got %v", err)
+	}
+}
+
+func TestSchedulerTriggerRejectsInFlightMonitor(t *testing.T) {
+	pool := testutil.OpenDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(entered) })
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	monitorID := seedUserAndMonitor(t, pool, srv.URL, 60, 3000, time.Now().Add(time.Hour))
+
+	store := NewStore(pool)
+	var sched *Scheduler
+	workers := NewPool(1, NewChecker(), store, quietLogger(), func(id uuid.UUID) { sched.Release(id) })
+	sched = NewScheduler(store, workers, quietLogger())
+	workers.Start(ctx)
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer func() {
+		unblock()
+		cancel()
+		workers.Wait()
+	}()
+
+	if err := sched.Trigger(ctx, monitorID); err != nil {
+		t.Fatalf("first trigger: %v", err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("probe did not start")
+	}
+	if err := sched.Trigger(ctx, monitorID); !errors.Is(err, ErrCheckInFlight) {
+		t.Fatalf("second trigger: expected ErrCheckInFlight, got %v", err)
+	}
+
+	unblock()
+	waitFor(t, 3*time.Second, func() bool { return sched.InFlight() == 0 })
 }
 
 func TestSchedulerSkipsInactiveMonitors(t *testing.T) {

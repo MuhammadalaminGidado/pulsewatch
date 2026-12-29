@@ -39,8 +39,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.SuccessThreshold != 2 {
 		t.Fatalf("expected default success threshold 2, got %d", cfg.SuccessThreshold)
 	}
-	if cfg.PublicCacheTTL != 30*time.Second {
-		t.Fatalf("expected default public cache TTL 30s, got %v", cfg.PublicCacheTTL)
+	if cfg.PublicCacheTTL != 2*time.Second {
+		t.Fatalf("expected default public cache TTL 2s, got %v", cfg.PublicCacheTTL)
 	}
 }
 

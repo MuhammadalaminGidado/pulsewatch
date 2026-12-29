@@ -76,7 +76,7 @@ production. `.env.example` lists every key.
 | `WORKER_CONCURRENCY` | `10` | Maximum concurrent HTTP probes (1–100) |
 | `FAILURE_THRESHOLD` | `3` | Consecutive failures required to open an incident |
 | `SUCCESS_THRESHOLD` | `2` | Consecutive successes required to resolve an incident |
-| `PUBLIC_CACHE_TTL` | `30s` | In-memory TTL for public snapshot responses |
+| `PUBLIC_CACHE_TTL` | `2s` | In-memory TTL for public snapshot responses |
 
 Web (`web/.env.local`):
 
@@ -118,6 +118,7 @@ web/                  Next.js dashboard
 | GET | `/api/monitors/{id}/series?window=24h` | yes | Bucketed latency/uptime series |
 | GET | `/api/monitors/{id}/checks?limit=100` | yes | Recent raw check results |
 | GET | `/api/monitors/{id}/incidents` | yes | Incident timeline |
+| POST | `/api/monitors/{id}/check` | yes | Queue an immediate probe for one monitor |
 | GET/POST | `/api/status-pages` | yes | List / create aggregate status pages |
 | GET/PATCH/DELETE | `/api/status-pages/{id}` | yes | Manage one status page |
 | POST | `/api/status-pages/{id}/monitors` | yes | Add a monitor to a status page |
@@ -133,16 +134,18 @@ Public snapshots are also rendered as shareable HTML pages:
 | `/status/{slug}` | Public aggregate status page for a status page's monitors |
 
 Both pages are server-rendered from the cached snapshot endpoints, send no
-cookies, and revalidate every 30 seconds.
+cookies, and revalidate every 5 seconds.
 
 Public endpoints serve precomputed snapshots from PostgreSQL through a short
-in-memory TTL cache (`PUBLIC_CACHE_TTL`, default `30s`) with `ETag` /
+in-memory TTL cache (`PUBLIC_CACHE_TTL`, default `2s`) with `ETag` /
 `If-None-Match` support and never query `check_logs` or touch the prober.
 
 Incidents open after `FAILURE_THRESHOLD` (default 3) consecutive failed checks and
-resolve after `SUCCESS_THRESHOLD` (default 2) consecutive successful checks. The
-latest public snapshot per monitor is stored in `monitor_snapshots` and refreshed
-in the same transaction as each check result.
+resolve after `SUCCESS_THRESHOLD` (default 2) consecutive successful checks.
+Changing a monitor's URL or using the "Check now" action resolves an open
+incident on the first successful check against the new target. The latest public
+snapshot per monitor is stored in `monitor_snapshots` and refreshed in the same
+transaction as each check result.
 
 Session tokens are signed JWTs stored in an `httpOnly`, `SameSite=Lax` cookie.
 State-changing requests with a foreign `Origin` header are rejected.

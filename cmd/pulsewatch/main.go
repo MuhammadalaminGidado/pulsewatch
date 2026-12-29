@@ -78,9 +78,10 @@ func run(logger *slog.Logger) error {
 	}()
 	logger.Info("prober started", "workers", cfg.WorkerCount)
 
+	apiServer := httpapi.New(pool, cfg, httpapi.WithCheckTrigger(scheduler.Trigger))
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.New(pool, cfg).Handler(),
+		Handler:           apiServer.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

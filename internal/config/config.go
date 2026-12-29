@@ -47,7 +47,7 @@ func Load() Config {
 		WorkerCount:      parseIntInRange("WORKER_CONCURRENCY", 10, 1, 100),
 		FailureThreshold: parseIntInRange("FAILURE_THRESHOLD", 3, 1, 20),
 		SuccessThreshold: parseIntInRange("SUCCESS_THRESHOLD", 2, 1, 20),
-		PublicCacheTTL:   parseDuration("PUBLIC_CACHE_TTL", 30*time.Second),
+		PublicCacheTTL:   parseDuration("PUBLIC_CACHE_TTL", 2*time.Second),
 	}
 }
 

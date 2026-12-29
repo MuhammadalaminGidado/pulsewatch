@@ -206,3 +206,11 @@ export function ActivityIcon(props: IconProps) {
     </IconBase>
   );
 }
+
+export function RefreshIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M20 11a8 8 0 0 0-14.5-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.6L20 16M20 20v-4h-4" />
+    </IconBase>
+  );
+}

@@ -2,12 +2,18 @@ package prober
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// ErrMonitorNotFound is returned when a probe target does not exist or is
+// paused and therefore cannot be checked.
+var ErrMonitorNotFound = errors.New("monitor not found")
 
 // Store handles prober persistence: claiming due monitors and recording check
 // results.
@@ -61,6 +67,23 @@ func (s *Store) ClaimDue(ctx context.Context, now time.Time, limit int) ([]Targe
 		return nil, fmt.Errorf("iterate due monitors: %w", err)
 	}
 	return targets, nil
+}
+
+// TargetByID loads a single active monitor's probe target.
+func (s *Store) TargetByID(ctx context.Context, id uuid.UUID) (Target, error) {
+	var t Target
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, url, timeout_ms, interval_seconds
+		FROM monitors
+		WHERE id = $1 AND is_active
+	`, id).Scan(&t.ID, &t.URL, &t.TimeoutMs, &t.IntervalSeconds)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Target{}, ErrMonitorNotFound
+	}
+	if err != nil {
+		return Target{}, fmt.Errorf("load probe target: %w", err)
+	}
+	return t, nil
 }
 
 // RecordResult inserts the check log and updates the monitor's last_checked_at

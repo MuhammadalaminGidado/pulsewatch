@@ -26,6 +26,10 @@ type CheckResult struct {
 	IsUp           bool
 	Error          string
 	CheckedAt      time.Time
+	// Manual is true when the probe came from an explicit "Check now" action.
+	// The incident state machine uses it to resolve an open incident on the
+	// first successful manual check instead of waiting for the full streak.
+	Manual bool
 }
 
 // Checker performs HTTP probes.

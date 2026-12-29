@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/auth"
@@ -21,21 +22,34 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// CheckTrigger queues an immediate probe for a monitor.
+type CheckTrigger func(ctx context.Context, monitorID uuid.UUID) error
+
+// Option customizes a Server.
+type Option func(*Server)
+
+// WithCheckTrigger wires the immediate-check path used by the Check now
+// endpoint. Without it the endpoint reports that checking is unavailable.
+func WithCheckTrigger(trigger CheckTrigger) Option {
+	return func(s *Server) { s.checkTrigger = trigger }
+}
+
 // Server wires HTTP handlers to their stores and configuration.
 type Server struct {
-	cfg         config.Config
-	pool        *pgxpool.Pool
-	users       *users.Store
-	monitors    *monitors.Store
-	statusPages *statuspages.Store
-	snapshots   *snapshots.Store
-	tokens      *auth.TokenManager
-	publicCache *responseCache
+	cfg          config.Config
+	pool         *pgxpool.Pool
+	users        *users.Store
+	monitors     *monitors.Store
+	statusPages  *statuspages.Store
+	snapshots    *snapshots.Store
+	tokens       *auth.TokenManager
+	publicCache  *responseCache
+	checkTrigger CheckTrigger
 }
 
 // New builds a Server.
-func New(pool *pgxpool.Pool, cfg config.Config) *Server {
-	return &Server{
+func New(pool *pgxpool.Pool, cfg config.Config, opts ...Option) *Server {
+	s := &Server{
 		cfg:         cfg,
 		pool:        pool,
 		users:       users.NewStore(pool),
@@ -45,6 +59,10 @@ func New(pool *pgxpool.Pool, cfg config.Config) *Server {
 		tokens:      auth.NewTokenManager(cfg.SessionSecret, cfg.SessionTTL),
 		publicCache: newResponseCache(cfg.PublicCacheTTL),
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Handler returns the fully wired HTTP handler.
@@ -64,6 +82,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/monitors/{id}", s.withAuth(s.handleGetMonitor))
 	mux.Handle("PATCH /api/monitors/{id}", s.withAuth(s.handleUpdateMonitor))
 	mux.Handle("DELETE /api/monitors/{id}", s.withAuth(s.handleDeleteMonitor))
+	mux.Handle("POST /api/monitors/{id}/check", s.withAuth(s.handleCheckMonitor))
 	mux.Handle("GET /api/monitors/{id}/summary", s.withAuth(s.handleMonitorSummary))
 	mux.Handle("GET /api/monitors/{id}/series", s.withAuth(s.handleMonitorSeries))
 	mux.Handle("GET /api/monitors/{id}/checks", s.withAuth(s.handleMonitorChecks))

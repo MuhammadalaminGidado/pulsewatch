@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	defaultPublicCacheTTL = 30 * time.Second
+	defaultPublicCacheTTL = 2 * time.Second
 	// negativeCacheTTL bounds how long a not-found lookup is remembered so
 	// requests for unknown slugs do not reach PostgreSQL on every call.
 	negativeCacheTTL = 5 * time.Second
