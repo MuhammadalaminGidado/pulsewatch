@@ -16,11 +16,17 @@ import (
 
 func record(t *testing.T, store *prober.Store, monitorID uuid.UUID, up bool, at time.Time) {
 	t.Helper()
+	recordWithManual(t, store, monitorID, up, at, false)
+}
+
+func recordWithManual(t *testing.T, store *prober.Store, monitorID uuid.UUID, up bool, at time.Time, manual bool) {
+	t.Helper()
 	res := prober.CheckResult{
 		MonitorID:      monitorID,
 		ResponseTimeMs: 100,
 		IsUp:           up,
 		CheckedAt:      at,
+		Manual:         manual,
 	}
 	code := 200
 	if !up {
@@ -149,6 +155,72 @@ func TestIncidentCustomThresholds(t *testing.T) {
 	record(t, store, monitorID, false, base.Add(2*time.Minute))
 	if got := countIncidents(t, pool, monitorID); got != 2 {
 		t.Fatalf("expected 2 incidents, got %d", got)
+	}
+}
+
+func TestIncidentResolvesOnManualSuccess(t *testing.T) {
+	pool := testutil.OpenDB(t)
+
+	userID := testutil.SeedUser(t, pool)
+	monitorID := testutil.SeedMonitor(t, pool, userID, "API", "https://api.example.com")
+
+	store := prober.NewStore(pool)
+	store.AfterCheck = incidents.NewProcessor(1, 2).AfterCheck
+
+	base := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	record(t, store, monitorID, false, base)
+	if got := countIncidents(t, pool, monitorID); got != 1 {
+		t.Fatalf("expected open incident, got %d", got)
+	}
+
+	// A single successful manual check bypasses the 2-success threshold.
+	recordWithManual(t, store, monitorID, true, base.Add(time.Minute), true)
+	list := listIncidents(t, pool, monitorID)
+	if len(list) != 1 || list[0].ResolvedAt == nil {
+		t.Fatalf("manual success should resolve the incident: %+v", list)
+	}
+	if !list[0].ResolvedAt.Equal(base.Add(time.Minute)) {
+		t.Fatalf("resolved_at = %v, want %v", list[0].ResolvedAt, base.Add(time.Minute))
+	}
+}
+
+func TestIncidentResolvesOnFirstSuccessAfterURLChange(t *testing.T) {
+	pool := testutil.OpenDB(t)
+	ctx := context.Background()
+
+	userID := testutil.SeedUser(t, pool)
+	monitorID := testutil.SeedMonitor(t, pool, userID, "API", "https://old.example.com")
+
+	store := prober.NewStore(pool)
+	store.AfterCheck = incidents.NewProcessor(1, 2).AfterCheck
+
+	base := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	record(t, store, monitorID, false, base)
+
+	// The URL was changed after the failure, before the next check.
+	changedAt := base.Add(30 * time.Second)
+	if _, err := pool.Exec(ctx, `UPDATE monitors SET url_changed_at = $2 WHERE id = $1`, monitorID, changedAt); err != nil {
+		t.Fatal(err)
+	}
+	record(t, store, monitorID, true, base.Add(time.Minute))
+
+	list := listIncidents(t, pool, monitorID)
+	if len(list) != 1 || list[0].ResolvedAt == nil {
+		t.Fatalf("first success after URL change should resolve the incident: %+v", list)
+	}
+	if !list[0].ResolvedAt.Equal(base.Add(time.Minute)) {
+		t.Fatalf("resolved_at = %v, want %v", list[0].ResolvedAt, base.Add(time.Minute))
+	}
+
+	// A success recorded before the URL change does not get that shortcut.
+	record(t, store, monitorID, false, base.Add(2*time.Minute))
+	if _, err := pool.Exec(ctx, `UPDATE monitors SET url_changed_at = $2 WHERE id = $1`, monitorID, base.Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	record(t, store, monitorID, true, base.Add(3*time.Minute))
+	list = listIncidents(t, pool, monitorID)
+	if len(list) != 2 || list[0].ResolvedAt != nil {
+		t.Fatalf("success before URL change must not resolve immediately: %+v", list)
 	}
 }
 

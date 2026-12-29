@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -304,6 +305,95 @@ func TestMonitorCRUD(t *testing.T) {
 	rec = doJSON(t, h, http.MethodDelete, "/api/monitors/"+id, nil, cookie, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("delete again: expected 404, got %d", rec.Code)
+	}
+}
+
+func TestMonitorUpdateReschedulesAndTracksURLChange(t *testing.T) {
+	h, pool := newTestServer(t)
+	cookie := registerUser(t, h, "reschedule@example.com")
+
+	rec := doJSON(t, h, http.MethodPost, "/api/monitors", map[string]any{
+		"name": "API", "url": "https://old.example.com",
+	}, cookie, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	decodeBody(t, rec, &created)
+	id := mustParseUUID(t, created["id"].(string))
+
+	setFutureCheck := func() {
+		t.Helper()
+		if _, err := pool.Exec(context.Background(), `UPDATE monitors SET next_check_at = now() + interval '1 hour' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A name-only edit does not reschedule or mark the URL as changed.
+	setFutureCheck()
+	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+id.String(), map[string]any{"name": "Renamed API"}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch name: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var due bool
+	var changedAt *time.Time
+	if err := pool.QueryRow(context.Background(), `
+		SELECT next_check_at <= now(), url_changed_at FROM monitors WHERE id = $1
+	`, id).Scan(&due, &changedAt); err != nil {
+		t.Fatal(err)
+	}
+	if due {
+		t.Fatal("name-only patch should not reschedule the monitor")
+	}
+	if changedAt != nil {
+		t.Fatalf("name-only patch should not set url_changed_at, got %v", changedAt)
+	}
+
+	// Changing the URL makes the monitor due immediately and records the change.
+	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+id.String(), map[string]any{"url": "https://new.example.com"}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch url: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := pool.QueryRow(context.Background(), `
+		SELECT next_check_at <= now(), url_changed_at FROM monitors WHERE id = $1
+	`, id).Scan(&due, &changedAt); err != nil {
+		t.Fatal(err)
+	}
+	if !due {
+		t.Fatal("URL change should make the monitor due immediately")
+	}
+	if changedAt == nil {
+		t.Fatal("URL change should set url_changed_at")
+	}
+
+	// Changing the interval also reschedules.
+	setFutureCheck()
+	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+id.String(), map[string]any{"interval_seconds": 120}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch interval: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := pool.QueryRow(context.Background(), `SELECT next_check_at <= now() FROM monitors WHERE id = $1`, id).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	if !due {
+		t.Fatal("interval change should make the monitor due immediately")
+	}
+
+	// Resuming a paused monitor makes it due immediately, and pausing keeps it
+	// inactive even though the timestamp is set to now().
+	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+id.String(), map[string]any{"is_active": false}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("pause: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	setFutureCheck()
+	rec = doJSON(t, h, http.MethodPatch, "/api/monitors/"+id.String(), map[string]any{"is_active": true}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("resume: expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := pool.QueryRow(context.Background(), `SELECT next_check_at <= now() FROM monitors WHERE id = $1`, id).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	if !due {
+		t.Fatal("resuming a monitor should make it due immediately")
 	}
 }
 

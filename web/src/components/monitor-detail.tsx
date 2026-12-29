@@ -52,6 +52,7 @@ import {
   PlayIcon,
   TrashIcon,
 } from "./icons";
+import { CheckNowButton } from "./check-now-button";
 import { StatusBadge, StatusDot } from "./status-badge";
 
 type ChartPoint = {
@@ -333,6 +334,11 @@ export function MonitorDetail({
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
+              <CheckNowButton
+                monitorId={monitor.id}
+                lastCheckedAt={monitor.last_checked_at}
+                disabled={!monitor.is_active}
+              />
               <Link
                 href={`/monitors/${monitor.id}/edit`}
                 className={secondaryButtonClass}

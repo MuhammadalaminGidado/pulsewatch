@@ -29,8 +29,10 @@ type Queryer interface {
 // Processor implements the incident state machine.
 //
 // An incident is opened only after FailureThreshold consecutive failed checks
-// and resolved only after SuccessThreshold consecutive successful checks. The
-// transition is evaluated inside the transaction that records the check.
+// and resolved after SuccessThreshold consecutive successful checks. A
+// successful manual check, or the first successful check after the monitor's
+// URL changed, resolves an open incident immediately. The transition is
+// evaluated inside the transaction that records the check.
 type Processor struct {
 	FailureThreshold int
 	SuccessThreshold int
@@ -51,7 +53,8 @@ func NewProcessor(failureThreshold, successThreshold int) *Processor {
 // just recorded. It is intended to be wired as prober.Store.AfterCheck.
 func (p *Processor) AfterCheck(ctx context.Context, tx pgx.Tx, res prober.CheckResult) error {
 	var monitorName string
-	if err := tx.QueryRow(ctx, `SELECT name FROM monitors WHERE id = $1 FOR UPDATE`, res.MonitorID).Scan(&monitorName); err != nil {
+	var urlChangedAt *time.Time
+	if err := tx.QueryRow(ctx, `SELECT name, url_changed_at FROM monitors WHERE id = $1 FOR UPDATE`, res.MonitorID).Scan(&monitorName, &urlChangedAt); err != nil {
 		return fmt.Errorf("lock monitor: %w", err)
 	}
 
@@ -112,7 +115,11 @@ func (p *Processor) AfterCheck(ctx context.Context, tx pgx.Tx, res prober.CheckR
 	rows.Close()
 
 	if latestUp {
-		if hasOpen && streak >= p.SuccessThreshold {
+		// A manual check or a check against a changed URL is an explicit
+		// confirmation that the monitor is healthy again, so the streak
+		// threshold does not apply.
+		immediate := res.Manual || (urlChangedAt != nil && !latestAt.Before(*urlChangedAt))
+		if hasOpen && (streak >= p.SuccessThreshold || immediate) {
 			if _, err := tx.Exec(ctx, `UPDATE incidents SET resolved_at = $2 WHERE id = $1`, openID, latestAt); err != nil {
 				return fmt.Errorf("resolve incident: %w", err)
 			}

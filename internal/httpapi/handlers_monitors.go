@@ -14,6 +14,7 @@ import (
 
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/auth"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/monitors"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/prober"
 )
 
 const maxMonitorNameLength = 100
@@ -215,8 +216,53 @@ func (s *Server) handleUpdateMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	// Refresh the public snapshot (and any status pages containing it) so
 	// renames, URL changes, and pause/resume show up before the next probe.
+	// The store also sets next_check_at to now() for URL, interval, and resume
+	// changes, so the scheduler probes the monitor on its next tick.
 	_ = s.snapshots.RefreshMonitor(r.Context(), s.pool, monitor.ID, time.Now())
 	writeJSON(w, http.StatusOK, monitor)
+}
+
+// handleCheckMonitor queues an immediate probe for one monitor. The probe runs
+// asynchronously through the scheduler's worker pool; clients poll the monitor
+// (or overview) for the refreshed result.
+func (s *Server) handleCheckMonitor(w http.ResponseWriter, r *http.Request) {
+	userID, _ := auth.UserFromContext(r.Context())
+	id, ok := parseUUIDPath(r, "id")
+	if !ok {
+		writeError(w, http.StatusNotFound, "monitor not found")
+		return
+	}
+
+	monitor, err := s.monitors.Get(r.Context(), userID, id)
+	if errors.Is(err, monitors.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "monitor not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not load monitor")
+		return
+	}
+	if !monitor.IsActive {
+		writeError(w, http.StatusBadRequest, "monitor is paused")
+		return
+	}
+	if s.checkTrigger == nil {
+		writeError(w, http.StatusServiceUnavailable, "checking is not available")
+		return
+	}
+
+	switch err := s.checkTrigger(r.Context(), monitor.ID); {
+	case err == nil:
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "queued"})
+	case errors.Is(err, prober.ErrCheckInFlight):
+		writeJSON(w, http.StatusAccepted, map[string]string{"status": "already_running"})
+	case errors.Is(err, prober.ErrMonitorNotFound):
+		writeError(w, http.StatusNotFound, "monitor not found")
+	case errors.Is(err, prober.ErrQueueFull):
+		writeError(w, http.StatusServiceUnavailable, "check queue is busy, try again")
+	default:
+		writeError(w, http.StatusInternalServerError, "could not queue check")
+	}
 }
 
 func (s *Server) handleDeleteMonitor(w http.ResponseWriter, r *http.Request) {

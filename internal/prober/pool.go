@@ -12,6 +12,8 @@ import (
 // Job is a single probe to execute.
 type Job struct {
 	Target Target
+	// Manual marks a probe requested through the Check now endpoint.
+	Manual bool
 }
 
 // Pool is a bounded worker pool that executes probe jobs. It guarantees at
@@ -103,6 +105,7 @@ func (p *Pool) execute(job Job) {
 	checkCtx, cancel := context.WithTimeout(p.ctx, timeout)
 	res := p.checker.Check(checkCtx, job.Target)
 	cancel()
+	res.Manual = job.Manual
 
 	recordCtx, cancelRecord := context.WithTimeout(p.ctx, 10*time.Second)
 	defer cancelRecord()

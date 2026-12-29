@@ -2,11 +2,20 @@ package prober
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+)
+
+var (
+	// ErrCheckInFlight is returned when a manual check is requested while the
+	// same monitor already has a probe queued or running.
+	ErrCheckInFlight = errors.New("check already in progress")
+	// ErrQueueFull is returned when the worker queue has no free slot.
+	ErrQueueFull = errors.New("check queue is full")
 )
 
 // Scheduler periodically claims due monitors and dispatches bounded probe jobs
@@ -88,6 +97,30 @@ func (s *Scheduler) RunOnce(ctx context.Context) {
 			s.Release(t.ID)
 		}
 	}
+}
+
+// Trigger enqueues an immediate manual probe for monitorID. It participates in
+// the same in-flight dedupe and bounded worker pool as scheduled probes, so a
+// monitor is never checked twice concurrently.
+func (s *Scheduler) Trigger(ctx context.Context, monitorID uuid.UUID) error {
+	target, err := s.store.TargetByID(ctx, monitorID)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	if _, busy := s.inFly[monitorID]; busy {
+		s.mu.Unlock()
+		return ErrCheckInFlight
+	}
+	s.inFly[monitorID] = struct{}{}
+	s.mu.Unlock()
+
+	if !s.pool.Enqueue(Job{Target: target, Manual: true}) {
+		s.Release(monitorID)
+		return ErrQueueFull
+	}
+	return nil
 }
 
 // Release marks a monitor as no longer in flight. It is wired as the Pool's

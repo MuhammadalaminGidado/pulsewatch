@@ -2,10 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AutoRefresh } from "@/components/auto-refresh";
+import { CheckNowButton } from "@/components/check-now-button";
 import { ActivityIcon, PlusIcon } from "@/components/icons";
 import { StatusBadge, StatusDot } from "@/components/status-badge";
 import { apiFetch, rethrowAuth } from "@/lib/api";
-import { formatMs, formatRelative, formatUptime } from "@/lib/format";
+import {
+  formatInterval,
+  formatMs,
+  formatRelative,
+  formatUptime,
+} from "@/lib/format";
 import { monitorStatus, type StatusKey } from "@/lib/status";
 import type { OverviewItem } from "@/lib/types";
 import { primaryButtonClass } from "@/lib/ui";
@@ -94,11 +100,15 @@ export default async function OverviewPage() {
             const { monitor, summary_24h: stats, latest_check: latest } = item;
             const hasChecks = stats && stats.checks > 0;
             return (
-              <Link
+              <div
                 key={monitor.id}
-                href={`/monitors/${monitor.id}`}
-                className="group flex flex-col rounded-2xl bg-white p-5 shadow-xs ring-1 ring-zinc-200/80 transition duration-150 hover:shadow-md hover:ring-zinc-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900 motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none"
+                className="group relative flex flex-col rounded-2xl bg-white p-5 shadow-xs ring-1 ring-zinc-200/80 transition duration-150 hover:shadow-md hover:ring-zinc-300 motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none"
               >
+                <Link
+                  href={`/monitors/${monitor.id}`}
+                  aria-label={`Open ${monitor.name}`}
+                  className="absolute inset-0 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900"
+                />
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <StatusDot status={status} pulse={status === "up"} />
@@ -136,7 +146,19 @@ export default async function OverviewPage() {
                     </dd>
                   </div>
                 </dl>
-              </Link>
+
+                <div className="mt-4 flex items-center justify-between gap-3 border-t border-zinc-100 pt-3">
+                  <span className="text-xs text-zinc-500">
+                    Checked every {formatInterval(monitor.interval_seconds)}
+                  </span>
+                  <CheckNowButton
+                    monitorId={monitor.id}
+                    lastCheckedAt={monitor.last_checked_at}
+                    disabled={!monitor.is_active}
+                    compact
+                  />
+                </div>
+              </div>
             );
           })}
         </div>

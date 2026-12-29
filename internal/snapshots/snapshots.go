@@ -86,7 +86,7 @@ const recentIncidentsInSnapshot = 10
 // monitor snapshot may be. Snapshot status, last check, recent checks, and
 // incidents always refresh on every check; only the percentile rollups reuse
 // the previous summary within this interval so probes do not re-scan the 90d
-// window each time. Public snapshots are served through a 30s cache anyway.
+// window each time. Public snapshots are served through a short TTL cache anyway.
 const summaryRefreshInterval = 60 * time.Second
 
 // RefreshMonitor recomputes the snapshot for monitorID, upserts it, and
