@@ -12,6 +12,10 @@ node_modules/
 dist/
 out/
 
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
 # OS / editor
 .DS_Store
 .idea/
@@ -20,3 +24,4 @@ out/
 # Test / coverage
 *.out
 coverage/
+.opencode

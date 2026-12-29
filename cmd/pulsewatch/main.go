@@ -11,9 +11,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/config"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/db"
 	"github.com/MuhammadalaminGidado/pulsewatch/internal/httpapi"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/incidents"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/prober"
+	"github.com/MuhammadalaminGidado/pulsewatch/internal/snapshots"
 )
 
 func main() {
@@ -28,11 +34,13 @@ func main() {
 func run(logger *slog.Logger) error {
 	cfg := config.Load()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithCancel(signalCtx)
 	defer cancel()
+
+	startCtx, cancelStart := context.WithTimeout(ctx, 30*time.Second)
+	defer cancelStart()
 
 	pool, err := db.Connect(startCtx, cfg.DatabaseURL)
 	if err != nil {
@@ -45,9 +53,34 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("migrations applied")
 
+	// Wire and start the prober: bounded worker pool + scheduler.
+	proberStore := prober.NewStore(pool)
+	incidentProcessor := incidents.NewProcessor(cfg.FailureThreshold, cfg.SuccessThreshold)
+	snapshotStore := snapshots.NewStore(pool)
+	proberStore.AfterCheck = func(ctx context.Context, tx pgx.Tx, res prober.CheckResult) error {
+		if err := incidentProcessor.AfterCheck(ctx, tx, res); err != nil {
+			return err
+		}
+		return snapshotStore.RefreshMonitor(ctx, tx, res.MonitorID, res.CheckedAt)
+	}
+	checker := prober.NewChecker()
+	var scheduler *prober.Scheduler
+	workerPool := prober.NewPool(cfg.WorkerCount, checker, proberStore, logger, func(id uuid.UUID) {
+		scheduler.Release(id)
+	})
+	scheduler = prober.NewScheduler(proberStore, workerPool, logger)
+
+	workerPool.Start(ctx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		scheduler.Run(ctx)
+	}()
+	logger.Info("prober started", "workers", cfg.WorkerCount)
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.NewRouter(pool),
+		Handler:           httpapi.New(pool, cfg).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -63,20 +96,28 @@ func run(logger *slog.Logger) error {
 		close(errCh)
 	}()
 
+	var serveErr error
 	select {
-	case err := <-errCh:
-		if err != nil {
-			return fmt.Errorf("http server: %w", err)
+	case serveErr = <-errCh:
+		if serveErr != nil {
+			serveErr = fmt.Errorf("http server: %w", serveErr)
 		}
-		return nil
 	case <-ctx.Done():
 	}
 
 	logger.Info("shutting down")
+	cancel() // stop scheduler + workers from accepting new jobs
+
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancelShutdown()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	if err := srv.Shutdown(shutdownCtx); err != nil && serveErr == nil {
+		serveErr = fmt.Errorf("shutdown: %w", err)
+	}
+
+	<-schedulerDone
+	workerPool.Wait()
+	if serveErr != nil {
+		return serveErr
 	}
 	return nil
 }
